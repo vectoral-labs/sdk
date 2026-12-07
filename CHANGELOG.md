@@ -12,9 +12,21 @@ the project follows [Semantic Versioning](https://semver.org/) — with the usua
 
 `@vectoral-labs/sdk` catches up with the API: the Action Policy, account flags,
 sanctions screening, the registration follow-up calls, and webhooks. Everything
-is additive. No method or field from 0.2.0 was renamed, removed or retyped.
+is additive at runtime. No method or field from 0.2.0 was renamed or removed,
+and the one retyped export is `RegistrationRequest` (see Changed).
 `@vectoral-labs/browser` has no changes and moves to 0.3.0 because both packages
 share a version.
+
+### Changed
+
+- `RegistrationRequest` is now a union (`RegistrationRequestWithEmail |
+  RegistrationRequestWithSubject`) instead of an interface, because `email` is
+  optional when `sign_in` carries a provider and subject. Code written against
+  0.2.0 can stop compiling: `interface X extends RegistrationRequest` fails with
+  TS2312, and reading `request.email` as a `string` fails with TS2322. Extend
+  `RegistrationRequestWithEmail` instead, or narrow before reading `email`
+  (`if (request.email !== undefined) ...`). Calls that pass an object literal
+  with `email` are unaffected.
 
 ### Added
 
