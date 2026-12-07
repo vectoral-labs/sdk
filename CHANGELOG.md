@@ -29,6 +29,14 @@ share a version.
   the API adds later. The API's `degraded` list arrives as `degraded_facts`,
   because `degraded` already means "the SDK failed open" and keeps that
   meaning. The request accepts `identity` for sanctions screening.
+- `registrations.score()` accepts a `sign_in` block for signups through an
+  identity provider: `provider`, `provider_subject` (`{ value }` or
+  `{ value_sha256 }`), `email_verified`, `hosted_domain`, `provider_account`,
+  `redirect_to_callback_ms` and `sensor_status`. `email` is optional when
+  `sign_in.provider_subject` is present, and still required otherwise;
+  `RegistrationRequest` is now a union of `RegistrationRequestWithEmail` and
+  `RegistrationRequestWithSubject`, and existing calls compile unchanged. An
+  older server still requires `email`.
 - `registrations.get()`, `reportStepUp()`, `label()`, `getScreening()`,
   `createClearance()` and `revokeClearance()`, for `GET /v1/registrations/{id}`,
   `POST …/step-up`, `POST …/label`, `GET …/screening`, and `POST`/`DELETE

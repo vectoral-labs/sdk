@@ -159,7 +159,50 @@ app.get("/verify/:token", async (req, res) => {
 An unknown or already-linked id is ignored, never rejected, so a duplicate call
 is harmless.
 
-## 4. Closing the loop
+## 4. Sign in with an identity provider (OIDC)
+
+With "Sign in with Google/GitHub", there is no form to track and the provider
+may return no email. Collect the sensor token **before** the redirect, carry it
+through the session (or the OAuth `state`), and score in the callback.
+
+```ts
+// Before the redirect: the sensor runs with the signup action, and your
+// server keeps the token and a start time next to the OAuth state.
+const { token } = await sensor.collect({ action: "signup" });
+await session.save(state, { sensorToken: token, startedAt: Date.now() });
+
+// In the callback:
+app.get("/auth/github/callback", async (req, res) => {
+  const saved = await session.take(req.query.state);
+  const profile = await exchangeCodeAndFetchProfile(req.query.code); // yours
+
+  const verdict = await vectoral.registrations.score({
+    event_id: saved.pendingId,
+    ip: req.ip,
+    user_agent: req.get("user-agent"),
+    sensor_token: saved.sensorToken,
+    sign_in: {
+      provider: "github",
+      provider_subject: { value: String(profile.id) },  // one form per provider
+      provider_account: {                               // from the profile you already fetched
+        created_at: profile.created_at,
+        public_repos: profile.public_repos,
+        followers: profile.followers,
+      },
+      redirect_to_callback_ms: Date.now() - saved.startedAt,
+      sensor_status: saved.sensorToken ? "ok" : "blocked",
+    },
+    ...(profile.email ? { email: profile.email } : {}),
+  });
+  // …then branch on verdict.tier / verdict.action as in step 2.
+});
+```
+
+Vectoral never calls GitHub: `provider_account` is whatever your server already
+fetched. Send `email` too whenever you have it, since an older server still
+requires it.
+
+## 5. Closing the loop
 
 When you eventually decide an account was fraudulent, say so. The label reaches
 back through the registration link to the signup that created it.
@@ -178,7 +221,7 @@ for (const account of await db.accounts.goodStandingFor({ months: 6 })) {
 
 Without negatives, nothing learns where the boundary is.
 
-## 5. Rolling it out safely
+## 6. Rolling it out safely
 
 Steps 1–3 are safe to deploy immediately: during the warm-up window `tier` is
 pinned to `0`, so the `action` branches never fire. Ship it, watch the logged
