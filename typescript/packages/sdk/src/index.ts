@@ -26,6 +26,11 @@ export type { FetchLike } from "./http.js";
 export { Registrations, RegistrationTier } from "./resources/registrations.js";
 export type {
   RegistrationRequest,
+  RegistrationRequestWithEmail,
+  RegistrationRequestWithSubject,
+  RegistrationSignIn,
+  RegistrationProviderSubject,
+  RegistrationProviderAccount,
   RegistrationVerdict,
   RegistrationClientBlock,
   RegistrationFormBlock,

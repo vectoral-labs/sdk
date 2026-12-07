@@ -2,7 +2,7 @@
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { Vectoral, VectoralError } from "./index.js";
-import type { ScoreResponse } from "./index.js";
+import type { RegistrationRequest, ScoreResponse } from "./index.js";
 import { httpTimeoutFor } from "./resources/registrations.js";
 import { startMockServer, type MockServer } from "./test-support/mock-server.js";
 
@@ -187,6 +187,61 @@ describe("registrations.score: the full verdict", () => {
     expect(out.policy_action).toBe("quarantine");
     expect((out as unknown as Record<string, unknown>).some_future_field).toEqual({ x: 1 });
     expect(out).not.toHaveProperty("degraded_facts");
+  });
+
+  it("sends the sign_in block and allows a request with no email", async () => {
+    server.on("POST /v1/registrations/score", { body: REG_OK });
+    await v.registrations.score({
+      sensor_token: "tok",
+      sign_in: {
+        provider: "github",
+        provider_subject: { value: "583231" },
+        email_verified: false,
+        provider_account: { created_at: "2020-01-02T03:04:05Z", public_repos: 3, followers: 0 },
+        redirect_to_callback_ms: 2300,
+        sensor_status: "ok",
+      },
+    });
+    const body = only().body as Record<string, unknown>;
+    expect(body).not.toHaveProperty("email");
+    expect(body).toEqual({
+      sensor_token: "tok",
+      sign_in: {
+        provider: "github",
+        provider_subject: { value: "583231" },
+        email_verified: false,
+        provider_account: { created_at: "2020-01-02T03:04:05Z", public_repos: 3, followers: 0 },
+        redirect_to_callback_ms: 2300,
+        sensor_status: "ok",
+      },
+    });
+  });
+
+  it("sends a hashed subject next to an email", async () => {
+    server.on("POST /v1/registrations/score", { body: REG_OK });
+    await v.registrations.score({
+      email: "a@example.com",
+      sign_in: { provider: "google", provider_subject: { value_sha256: "a".repeat(64) }, hosted_domain: "example.com" },
+    });
+    expect(only().body).toMatchObject({
+      email: "a@example.com",
+      sign_in: { provider_subject: { value_sha256: "a".repeat(64) }, hosted_domain: "example.com" },
+    });
+  });
+
+  it("requires email unless sign_in.provider_subject is set (types)", () => {
+    // Compile-time only; vitest does not run tsc, `npm run typecheck` does.
+    const ok = (_: RegistrationRequest): void => {};
+    ok({ email: "a@example.com" });
+    ok({ email: "a@example.com", sign_in: { provider: "google" } });
+    ok({ sign_in: { provider_subject: { value: "sub" } } });
+    ok({ sign_in: { provider_subject: { value_sha256: "a".repeat(64) } } });
+    // @ts-expect-error neither email nor sign_in.provider_subject
+    ok({});
+    // @ts-expect-error sign_in without provider_subject does not replace email
+    ok({ sign_in: { provider: "github" } });
+    // @ts-expect-error one subject form per provider, not both
+    ok({ sign_in: { provider_subject: { value: "x", value_sha256: "y" } } });
   });
 
   it("sends the identity block for sanctions screening", async () => {
