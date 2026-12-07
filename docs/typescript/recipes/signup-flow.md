@@ -183,7 +183,7 @@ app.get("/auth/github/callback", async (req, res) => {
     sensor_token: saved.sensorToken,
     sign_in: {
       provider: "github",
-      provider_subject: { value: String(profile.id) },  // one form per provider
+      provider_subject: { value: String(profile.id) },  // one form per provider; at most 255 bytes
       provider_account: {                               // from the profile you already fetched
         created_at: profile.created_at,
         public_repos: profile.public_repos,

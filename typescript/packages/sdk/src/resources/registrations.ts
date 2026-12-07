@@ -73,12 +73,18 @@ export interface RegistrationIdentity {
  */
 export type RegistrationProviderSubject =
   | {
-      /** The raw subject, exactly as the provider returned it. */
+      /**
+       * The raw subject, exactly as the provider returned it. At most 255
+       * bytes (UTF-8); a longer one is not hashed and does not count as a subject.
+       */
       value: string;
       value_sha256?: never;
     }
   | {
-      /** Lowercase hex SHA-256 (64 characters) of the raw subject, if you would rather not send it. */
+      /**
+       * SHA-256 of the raw subject as 64 lowercase hex characters, if you would
+       * rather not send it. Hash the raw subject, which is at most 255 bytes.
+       */
       value_sha256: string;
       value?: never;
     };
