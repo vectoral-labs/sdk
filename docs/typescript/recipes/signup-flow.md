@@ -163,13 +163,19 @@ is harmless.
 
 With "Sign in with Google/GitHub", there is no form to track and the provider
 may return no email. Collect the sensor token **before** the redirect, carry it
-through the session (or the OAuth `state`), and score in the callback.
+through the session (or the OAuth `state`), and score in the callback. Create a
+pending signup id at the same time and pass it as `event_id`, so a retried
+callback scores the same signup instead of a new one.
 
 ```ts
 // Before the redirect: the browser sensor collects with action `signup` (use
 // whatever call your sensor deployment exposes) and hands the token to your
-// server, which keeps it and a start time next to the OAuth state.
-await session.save(state, { sensorToken, startedAt: Date.now() });
+// server, which keeps it and a start time next to the OAuth state. Reuse the
+// pending id if this browser already started a signup. `sensorStatus` is what
+// the page actually observed ("ok" or "blocked"); leave it undefined if the
+// page never reported one.
+const pendingId = (await session.pendingSignupId()) ?? crypto.randomUUID();
+await session.save(state, { sensorToken, sensorStatus, pendingId, startedAt: Date.now() });
 
 // In the callback:
 app.get("/auth/github/callback", async (req, res) => {
@@ -190,7 +196,9 @@ app.get("/auth/github/callback", async (req, res) => {
         followers: profile.followers,
       },
       redirect_to_callback_ms: Date.now() - saved.startedAt,
-      sensor_status: saved.sensorToken ? "ok" : "blocked",
+      // Only what the page observed. A missing token alone doesn't mean
+      // "blocked", so omit the field when it's unknown.
+      ...(saved.sensorStatus ? { sensor_status: saved.sensorStatus } : {}),
     },
     ...(profile.email ? { email: profile.email } : {}),
   });
