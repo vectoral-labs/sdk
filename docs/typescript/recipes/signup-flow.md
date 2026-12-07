@@ -166,10 +166,10 @@ may return no email. Collect the sensor token **before** the redirect, carry it
 through the session (or the OAuth `state`), and score in the callback.
 
 ```ts
-// Before the redirect: the sensor runs with the signup action, and your
-// server keeps the token and a start time next to the OAuth state.
-const { token } = await sensor.collect({ action: "signup" });
-await session.save(state, { sensorToken: token, startedAt: Date.now() });
+// Before the redirect: the browser sensor collects with action `signup` (use
+// whatever call your sensor deployment exposes) and hands the token to your
+// server, which keeps it and a start time next to the OAuth state.
+await session.save(state, { sensorToken, startedAt: Date.now() });
 
 // In the callback:
 app.get("/auth/github/callback", async (req, res) => {
