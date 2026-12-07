@@ -208,7 +208,7 @@ export interface RegistrationRequestWithEmail extends RegistrationRequestCommon 
 /**
  * The provider-sign-in form, for signups where the provider returns no email
  * (a GitHub user with a private address). `email` may be omitted when
- * `sign_in.provider_subject` is present.
+ * `sign_in` carries both `provider` and `provider_subject`.
  *
  * **Against an older server** (before the `sign_in` block), `email` is still
  * required and this request is rejected with a 400, and the `sign_in` fields
@@ -217,8 +217,14 @@ export interface RegistrationRequestWithEmail extends RegistrationRequestCommon 
 export interface RegistrationRequestWithSubject extends RegistrationRequestCommon {
   /** The submitted address, if the provider returned one. */
   email?: string;
-  /** Must carry `provider_subject`; that is what makes `email` optional. */
-  sign_in: RegistrationSignIn & { provider_subject: RegistrationProviderSubject };
+  /**
+   * Must carry both `provider` and `provider_subject`: the server excuses
+   * `email` only for a usable subject, a valid provider plus a valid value.
+   */
+  sign_in: RegistrationSignIn & {
+    provider: NonNullable<RegistrationSignIn["provider"]>;
+    provider_subject: RegistrationProviderSubject;
+  };
 }
 
 /**

@@ -65,7 +65,7 @@ switch (verdict.action) {
 }
 ```
 
-**Request**: `email` is required unless `sign_in.provider_subject` is set. Also accepts `sign_in` (identity-provider sign-in),  `ip_hash`, `asn`,
+**Request**: `email` is required unless `sign_in` carries both `provider` and `provider_subject`. Also accepts `sign_in` (identity-provider sign-in),  `ip_hash`, `asn`,
 `ip_country`, `declared_country`, `sensor_token`, `phone`, `username`,
 `referrer`, and `identity` (name, date of birth, nationality, address) for
 sanctions screening. See [registration screening](../concepts/registration-screening.md)

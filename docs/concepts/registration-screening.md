@@ -11,7 +11,7 @@ const verdict = await vectoral.registrations.score({
 });
 ```
 
-`email` is the only required field, unless the user signed in through an identity provider: then `sign_in.provider_subject` can stand in for it (see the [signup recipe](../typescript/recipes/signup-flow.md#4-sign-in-with-an-identity-provider-oidc)).
+`email` is the only required field, unless the user signed in through an identity provider: then `sign_in.provider` plus `sign_in.provider_subject` can stand in for it (see the [signup recipe](../typescript/recipes/signup-flow.md#4-sign-in-with-an-identity-provider-oidc)).
 
 ## Before you test this
 

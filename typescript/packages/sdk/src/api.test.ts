@@ -234,14 +234,16 @@ describe("registrations.score: the full verdict", () => {
     const ok = (_: RegistrationRequest): void => {};
     ok({ email: "a@example.com" });
     ok({ email: "a@example.com", sign_in: { provider: "google" } });
+    ok({ sign_in: { provider: "github", provider_subject: { value: "sub" } } });
+    ok({ sign_in: { provider: "github", provider_subject: { value_sha256: "a".repeat(64) } } });
+    // @ts-expect-error the server drops a subject that has no provider
     ok({ sign_in: { provider_subject: { value: "sub" } } });
-    ok({ sign_in: { provider_subject: { value_sha256: "a".repeat(64) } } });
     // @ts-expect-error neither email nor sign_in.provider_subject
     ok({});
     // @ts-expect-error sign_in without provider_subject does not replace email
     ok({ sign_in: { provider: "github" } });
     // @ts-expect-error one subject form per provider, not both
-    ok({ sign_in: { provider_subject: { value: "x", value_sha256: "y" } } });
+    ok({ sign_in: { provider: "github", provider_subject: { value: "x", value_sha256: "y" } } });
   });
 
   it("sends the identity block for sanctions screening", async () => {
