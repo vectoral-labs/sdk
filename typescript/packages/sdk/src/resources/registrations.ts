@@ -63,15 +63,88 @@ export interface RegistrationIdentity {
 }
 
 /**
- * Body of POST /v1/registrations/score.
+ * The identity provider's stable user id (the OIDC `sub`, or GitHub's numeric
+ * id), in one of two forms. The server key-hashes it on receipt and never
+ * stores the raw value.
  *
- * Every optional field you omit produces an **absent** signal, never a
- * favourable one: no `device_fingerprint` does not mean "no device reuse", and
- * no `form` does not mean "a human typed it".
+ * Use **one form per provider**. `value` and `value_sha256` of the same subject
+ * do not match each other, so mixing them splits the reuse graph and one person
+ * behind many accounts looks like many people.
  */
-export interface RegistrationRequest {
-  /** The submitted address. The only required field. */
-  email: string;
+export type RegistrationProviderSubject =
+  | {
+      /**
+       * The raw subject, exactly as the provider returned it. At most 255
+       * bytes (UTF-8); a longer one is not hashed and does not count as a subject.
+       */
+      value: string;
+      value_sha256?: never;
+    }
+  | {
+      /**
+       * SHA-256 of the raw subject as 64 lowercase hex characters, if you would
+       * rather not send it. Hash the raw subject, which is at most 255 bytes.
+       */
+      value_sha256: string;
+      value?: never;
+    };
+
+/**
+ * Account-age facts from the provider's profile, forwarded by you. Vectoral
+ * never calls GitHub (or any provider): these are the values your server
+ * already fetched at sign-in, passed through unchanged.
+ */
+export interface RegistrationProviderAccount {
+  /** When the provider account was created, RFC 3339 (GitHub's `created_at`). */
+  created_at?: string;
+  /** Public repositories on the provider account (GitHub's `public_repos`). */
+  public_repos?: number;
+  /** Followers on the provider account (GitHub's `followers`). */
+  followers?: number;
+}
+
+/**
+ * How the user signed in, for signups that go through an identity provider
+ * (OIDC, "Sign in with Google/GitHub/…") instead of an email form.
+ *
+ * Every field is optional and a missing one means **unknown**, never a
+ * favourable signal.
+ */
+export interface RegistrationSignIn {
+  /**
+   * The identity provider. `google`, `github`, `microsoft` and `apple` are
+   * known; any other lowercase identifier matching `^[a-z][a-z0-9_]{1,31}$` is
+   * accepted.
+   */
+  provider?: "google" | "github" | "microsoft" | "apple" | (string & {});
+  /**
+   * The provider's stable user id, from the ID token's `sub` (or GitHub's
+   * `id`). When set, `email` becomes optional on the request. Use the same
+   * form (`value` or `value_sha256`) for every signup from a provider.
+   */
+  provider_subject?: RegistrationProviderSubject;
+  /** The provider's `email_verified` claim, if it sent one. */
+  email_verified?: boolean;
+  /** Google Workspace domain, from the ID token's `hd` claim. */
+  hosted_domain?: string;
+  /** Age and activity of the provider account, forwarded from the profile you fetched. */
+  provider_account?: RegistrationProviderAccount;
+  /**
+   * Milliseconds from sending the user to the provider to the callback landing
+   * on your server. You measure it (a timestamp in the session or OAuth
+   * `state`); a human at a consent screen is slower than a script.
+   */
+  redirect_to_callback_ms?: number;
+  /**
+   * Whether the browser sensor ran before the redirect: `ok` or `blocked`
+   * (the sensor script was stopped by a blocker or never loaded). Omit it when
+   * you do not know.
+   */
+  sensor_status?: "ok" | "blocked" | (string & {});
+}
+
+/** Every field of the request except `email` and `sign_in`, which differ by form. */
+interface RegistrationRequestCommon {
   /**
    * Idempotency key. A repeat of the same `(customer, event_id)` returns the
    * original verdict with `duplicate: true` and writes nothing.
@@ -116,6 +189,48 @@ export interface RegistrationRequest {
    * of a domain, not correctness.
    */
   deadline_ms?: number;
+}
+
+/**
+ * Body of POST /v1/registrations/score.
+ *
+ * Every optional field you omit produces an **absent** signal, never a
+ * favourable one: no `device_fingerprint` does not mean "no device reuse", and
+ * no `form` does not mean "a human typed it".
+ *
+ * Either `email` or `sign_in.provider_subject` is required. Passing neither is
+ * a compile error.
+ */
+export type RegistrationRequest = RegistrationRequestWithEmail | RegistrationRequestWithSubject;
+
+/** The usual form: the submitted address, with optional sign-in context. */
+export interface RegistrationRequestWithEmail extends RegistrationRequestCommon {
+  /** The submitted address. */
+  email: string;
+  /** How the user signed in, when they came through an identity provider. */
+  sign_in?: RegistrationSignIn;
+}
+
+/**
+ * The provider-sign-in form, for signups where the provider returns no email
+ * (a GitHub user with a private address). `email` may be omitted when
+ * `sign_in` carries both `provider` and `provider_subject`.
+ *
+ * **Against an older server** (before the `sign_in` block), `email` is still
+ * required and this request is rejected with a 400, and the `sign_in` fields
+ * are ignored as unknown. Send `email` whenever you have one.
+ */
+export interface RegistrationRequestWithSubject extends RegistrationRequestCommon {
+  /** The submitted address, if the provider returned one. */
+  email?: string;
+  /**
+   * Must carry both `provider` and `provider_subject`: the server excuses
+   * `email` only for a usable subject, a valid provider plus a valid value.
+   */
+  sign_in: RegistrationSignIn & {
+    provider: NonNullable<RegistrationSignIn["provider"]>;
+    provider_subject: RegistrationProviderSubject;
+  };
 }
 
 /**

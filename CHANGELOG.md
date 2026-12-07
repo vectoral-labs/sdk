@@ -12,9 +12,21 @@ the project follows [Semantic Versioning](https://semver.org/) — with the usua
 
 `@vectoral-labs/sdk` catches up with the API: the Action Policy, account flags,
 sanctions screening, the registration follow-up calls, and webhooks. Everything
-is additive. No method or field from 0.2.0 was renamed, removed or retyped.
+is additive at runtime. No method or field from 0.2.0 was renamed or removed,
+and the one retyped export is `RegistrationRequest` (see Changed).
 `@vectoral-labs/browser` has no changes and moves to 0.3.0 because both packages
 share a version.
+
+### Changed
+
+- `RegistrationRequest` is now a union (`RegistrationRequestWithEmail |
+  RegistrationRequestWithSubject`) instead of an interface, because `email` is
+  optional when `sign_in` carries a provider and subject. Code written against
+  0.2.0 can stop compiling: `interface X extends RegistrationRequest` fails with
+  TS2312, and reading `request.email` as a `string` fails with TS2322. Extend
+  `RegistrationRequestWithEmail` instead, or narrow before reading `email`
+  (`if (request.email !== undefined) ...`). Calls that pass an object literal
+  with `email` are unaffected.
 
 ### Added
 
@@ -29,6 +41,14 @@ share a version.
   the API adds later. The API's `degraded` list arrives as `degraded_facts`,
   because `degraded` already means "the SDK failed open" and keeps that
   meaning. The request accepts `identity` for sanctions screening.
+- `registrations.score()` accepts a `sign_in` block for signups through an
+  identity provider: `provider`, `provider_subject` (`{ value }` or
+  `{ value_sha256 }`), `email_verified`, `hosted_domain`, `provider_account`,
+  `redirect_to_callback_ms` and `sensor_status`. `email` is optional when
+  `sign_in.provider_subject` is present, and still required otherwise;
+  `RegistrationRequest` is now a union of `RegistrationRequestWithEmail` and
+  `RegistrationRequestWithSubject`, and existing calls compile unchanged. An
+  older server still requires `email`.
 - `registrations.get()`, `reportStepUp()`, `label()`, `getScreening()`,
   `createClearance()` and `revokeClearance()`, for `GET /v1/registrations/{id}`,
   `POST …/step-up`, `POST …/label`, `GET …/screening`, and `POST`/`DELETE
