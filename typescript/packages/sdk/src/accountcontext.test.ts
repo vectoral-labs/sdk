@@ -216,6 +216,31 @@ describe("identity.record: context", () => {
   });
 });
 
+describe("a toJSON on the request cannot bring the card number back", () => {
+  const withToJSON = <T extends object>(plain: T): T =>
+    ({ ...plain, toJSON: () => plain }) as T;
+
+  it("identity.record()", async () => {
+    server.on("POST /v1/identity", { body: { ok: true } });
+    const res = await v.identity.record(
+      withToJSON({
+        account_id: "u1",
+        context: { customer_scoped_payment_identifier: { provider: "stripe", value: "4242424242424242" } },
+      }),
+    );
+    expect(JSON.stringify(only().body)).not.toContain("4242");
+    expect(res.warnings).toHaveLength(1);
+  });
+
+  it("inference.score()", async () => {
+    server.on("POST /v1/score", { body: SCORE_OK });
+    await v.inference.score(
+      withToJSON({ account_id: "u1", account: { subscription_tier: PAN }, request: {} }),
+    );
+    expect(JSON.stringify(only().body)).not.toContain("4111");
+  });
+});
+
 describe("accounts.setContext: the card guard", () => {
   it("sends the context as the body, with paths relative to it", async () => {
     server.on("POST /v1/accounts/u1/context", { body: { ok: true } });

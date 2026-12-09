@@ -5,7 +5,7 @@ import { VectoralError, notifyError } from "../errors.js";
 import { assertAck } from "../http.js";
 import type { ResolvedFingerprintConfig } from "../salt.js";
 import { computeFingerprint, conversationKey } from "../fingerprint/index.js";
-import { guardAccount, withWarnings } from "../cardguard.js";
+import { guardAccount, withWarnings, wireRequest } from "../cardguard.js";
 import type {
   ActionReason,
   FlagLevel,
@@ -700,11 +700,14 @@ export class Inference {
     body: ScoreRequest;
     warnings: ContextWarning[];
   } {
-    const body = this.fingerprint(req);
-    if (req.account === undefined) return { body, warnings: [] };
+    // Work from the wire form of the whole request, so a `toJSON` on it cannot
+    // replace the guarded body when it is serialised.
+    const wired = wireRequest(req);
+    const body = this.fingerprint(wired);
+    if (wired.account === undefined) return { body, warnings: [] };
     // The guard works on the wire form, so a dropped account must not fall
     // back to the original.
-    const guarded = guardAccount(req.account);
+    const guarded = guardAccount(wired.account);
     if (guarded.account !== undefined) body.account = guarded.account;
     else delete body.account;
     return { body, warnings: guarded.warnings };

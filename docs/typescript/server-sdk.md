@@ -317,10 +317,8 @@ none of the turns was queued. A `413` (a record too large to queue) is not
 reachable within the limits above.
 
 A `503 queue_full` means the scoring queue had no room and **none** of the
-batch was queued. Resending is always safe, so this call is retried on a
-transient failure like any idempotent one (`retries`, default 2), waiting for the
-server's `Retry-After` first (at most 10 seconds). If you set `retries: 0`, or
-they run out, the error carries it:
+batch was queued. The `VectoralError` carries the server's `Retry-After` as
+`retryAfterMs`, and resending the whole batch is safe against double-counting:
 
 ```ts
 catch (err) {
@@ -329,6 +327,13 @@ catch (err) {
   }
 }
 ```
+
+The SDK does not retry on its own, because the last turn received wins: a retry
+that waits out `Retry-After` while you send a newer count for the same turn
+(`shown: 1` after `shown: 0`) would overwrite it with the old one. If nothing
+else updates a turn while a call is in flight, pass `{ retryOnBusy: true }` and
+the SDK retries up to `retries` times, waiting at least the `Retry-After` (at
+most 10 seconds). Otherwise resend with your current counts.
 
 Never fails open: a turn you silently drop is ad data you never notice missing.
 

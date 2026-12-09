@@ -196,6 +196,19 @@ export function validateAdTurns(turns: unknown, now: number = Date.now()): { tur
   return { turns: out };
 }
 
+export interface SendTurnsOptions {
+  /**
+   * Retry a `503 queue_full` (and other transient failures), up to the
+   * client's `retries`, after waiting out the server's `Retry-After`. Off by
+   * default, because the last turn received wins: a retry that sleeps while
+   * you send a newer count for the same turn would overwrite it with the old
+   * one. Turn it on when nothing else updates a turn while a call is in
+   * flight; otherwise catch the error and resend with fresh counts, using
+   * `retryAfterMs`.
+   */
+  retryOnBusy?: boolean;
+}
+
 export interface AdsOptions {
   /** Clock for the `started_at` window. Tests only. */
   now?: () => number;
@@ -220,10 +233,12 @@ export class Ads {
    * `shown` is not yet known is sent without it, then sent again once it is.
    *
    * `(account_id, turn_id)` is the key and the last turn received wins, so
-   * resending a whole batch is always safe, and this call is retried on a
-   * transient failure (see `retries`), a `503 queue_full` included: the server
-   * queued none of the batch, and the SDK waits for its `Retry-After` first.
-   * Once retries run out the `VectoralError` carries `retryAfterMs`.
+   * resending a whole batch is always safe against double-counting. A
+   * `503 queue_full` means the server queued none of it; the `VectoralError`
+   * carries `retryAfterMs`. By default you handle it. Pass
+   * `{ retryOnBusy: true }` to have the SDK retry (up to `retries`) after the
+   * `Retry-After`, if nothing else updates these turns meanwhile: a retry
+   * would overwrite a newer count sent for the same turn while it waited.
    *
    * Validation is all-or-nothing, on both sides. An invalid batch makes no
    * request and throws `AdTurnValidationError` naming the first bad turn and
@@ -235,13 +250,15 @@ export class Ads {
    * @throws AdTurnValidationError before any request, for a batch the server would refuse
    * @throws VectoralError for a non-2xx response or a transport failure
    */
-  async sendTurns(turns: AdTurn[]): Promise<AdTurnsResponse> {
+  async sendTurns(turns: AdTurn[], options: SendTurnsOptions = {}): Promise<AdTurnsResponse> {
     const body = validateAdTurns(wireRequest(turns), (this.opts.now ?? Date.now)());
     return this.transport
       .post<AdTurnsResponse>("/v1/events/ad-turns", body, {
         // The server keeps the last count received for a turn, so a resend
-        // can't double-count: no idempotency key needed.
-        idempotent: true,
+        // can't double-count. It can still be stale, though: a retry that
+        // waits out a Retry-After may land after a newer count, and the last
+        // one received wins. So it is the caller's call.
+        idempotent: options.retryOnBusy === true,
       })
       .then(assertAck);
   }

@@ -78,7 +78,7 @@ export type {
 } from "./resources/inference.js";
 
 export { Ads, AdTurnValidationError, MAX_AD_TURNS_PER_BATCH, MAX_AD_TURN_ELIGIBLE } from "./resources/ads.js";
-export type { AdTurn, AdTurnsResponse } from "./resources/ads.js";
+export type { AdTurn, AdTurnsResponse, SendTurnsOptions } from "./resources/ads.js";
 
 export { Identity } from "./resources/identity.js";
 export type { IdentityEvent, IdentityEventType } from "./resources/identity.js";

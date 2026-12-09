@@ -72,8 +72,9 @@ share a version.
 - `ads.sendTurns()` for `POST /v1/events/ad-turns`: per-turn ad counts, up to 500
   turns per call. It validates the batch with the server's rules before sending
   and throws `AdTurnValidationError` for one the server would refuse. It is
-  retried on a transient failure with no `event_id`, because the last turn
-  received wins.
+  retried only with `{ retryOnBusy: true }`, because the last turn received wins
+  and a retry could overwrite a newer count. A `503 queue_full` throws a
+  `VectoralError` with `retryAfterMs`.
 
 ### Changed
 

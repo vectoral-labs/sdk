@@ -143,7 +143,19 @@ describe("ads.sendTurns", () => {
     expect(server.requests).toHaveLength(1);
   });
 
-  it("retries a 503 queue_full after the server's Retry-After, resending the whole batch", async () => {
+  it("does not retry a 503 by default, so a stale count can't overwrite a newer one", async () => {
+    server.on("POST /v1/events/ad-turns", [
+      { status: 503, headers: { "Retry-After": "1" }, body: { error: "queue_full: x" } },
+      { status: 202, body: { ok: true, accepted: 1 } },
+    ]);
+    await expect(v.ads.sendTurns([{ account_id: "a", turn_id: "t", eligible: 1 }])).rejects.toMatchObject({
+      status: 503,
+      retryAfterMs: 1000,
+    });
+    expect(server.requests).toHaveLength(1);
+  });
+
+  it("with retryOnBusy, retries a 503 queue_full after the server's Retry-After, resending the whole batch", async () => {
     server.on("POST /v1/events/ad-turns", [
       {
         status: 503,
@@ -153,14 +165,14 @@ describe("ads.sendTurns", () => {
       { status: 202, body: { ok: true, accepted: 1 } },
     ]);
     const t0 = Date.now();
-    const out = await v.ads.sendTurns([{ account_id: "a", turn_id: "t", eligible: 1 }]);
+    const out = await v.ads.sendTurns([{ account_id: "a", turn_id: "t", eligible: 1 }], { retryOnBusy: true });
     expect(Date.now() - t0).toBeGreaterThanOrEqual(900);
     expect(out.accepted).toBe(1);
     expect(server.requests).toHaveLength(2);
     expect(server.requests[1]!.body).toEqual(server.requests[0]!.body);
   });
 
-  it("hands the caller retryAfterMs when retries are off or spent", async () => {
+  it("hands the caller retryAfterMs when retries are off", async () => {
     server.on("POST /v1/events/ad-turns", {
       status: 503,
       headers: { "Retry-After": "7" },
@@ -168,7 +180,7 @@ describe("ads.sendTurns", () => {
     });
     const noRetry = new Vectoral({ apiKey: "vg_live_test", baseUrl: server.url, retries: 0 });
     const err = (await noRetry.ads
-      .sendTurns([{ account_id: "a", turn_id: "t", eligible: 1 }])
+      .sendTurns([{ account_id: "a", turn_id: "t", eligible: 1 }], { retryOnBusy: true })
       .catch((e: unknown) => e)) as VectoralError;
     expect(err).toMatchObject({ status: 503, retryAfterMs: 7000, transient: true });
     expect(server.requests).toHaveLength(1);

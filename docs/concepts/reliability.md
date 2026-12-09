@@ -81,9 +81,11 @@ Three kinds of call fall outside that rule. Reads (`registrations.get()`,
 Writes that take no idempotency key (`registrations.reportStepUp()`,
 `registrations.label()`, the screening clearances, `accounts.setContext()`)
 are never retried. `inference.score()` is never retried at all; see
-[inference scoring](inference-scoring.md). And `ads.sendTurns()` is always
-retried, with no `event_id`: the server keeps the last count received for an
-`(account_id, turn_id)`, so a resend cannot double-count.
+[inference scoring](inference-scoring.md). And `ads.sendTurns()` is not
+retried unless you pass `retryOnBusy: true`. It takes no `event_id` (the server
+keeps the last count received for an `(account_id, turn_id)`, so a resend cannot
+double-count), but that also means a retry that outlives a newer update would
+overwrite it.
 
 When a failed response carries `Retry-After` (a `503 queue_full` from
 `ads.sendTurns()` does), a retry waits at least that long, up to 10 seconds, and
