@@ -210,3 +210,8 @@ Every request that carries account context goes through `guardRequest()` in
 `cardguard.ts`: score, identity, the context endpoint, and each payload of an
 import event. A new path that sends context calls it too, and gets a test in
 `cardguard.paths.test.ts`, which runs every flagged vector through every path.
+Before guarding, `canonicalRequest()` rewrites the body the way Go decodes it
+(keys case-insensitive, last one wins, at every depth) from the shapes in
+`cardguard.ts`, so the guard only sees canonical keys. A new field the server
+reads by name goes into those shapes; `cardguard.property.test.ts` checks every
+field under every spelling.

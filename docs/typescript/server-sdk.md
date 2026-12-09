@@ -224,9 +224,10 @@ The same guard runs on `identity.record()`'s `context`, on
 event's `account` (with or without `request`) and an identity event's
 `context`. An import has no per-event response, so each dropped field goes to
 `onWarning` as `events[i].<payload>.<path>`. The server matches keys
-case-insensitively and keeps the last, so the SDK does the same before
-guarding: a mis-cased or repeated `events`, `account`, `context` or event
-member is sent once, under the server's own name. `imports.send()` throws
+case-insensitively and keeps the last, so the SDK does the same, at every
+depth, before guarding: a mis-cased or repeated key the server reads by name
+(`events`, an event member, `account`, `context`, a context field, an
+identifier or hint member) is sent once, under the server's own name. `imports.send()` throws
 `ImportValidationError`, before any request, for a batch without 1 to 1,000
 events.
 

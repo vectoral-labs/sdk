@@ -4,7 +4,7 @@
 
 import type { Transport } from "../http.js";
 import { seg } from "../http.js";
-import { canonicalKeys, describeWarning, guardRequest, wireRequest } from "../cardguard.js";
+import { canonicalRequest, describeWarning, guardRequest, wireRequest } from "../cardguard.js";
 import type { Guarded } from "../cardguard.js";
 import type { IdentityEvent } from "./identity.js";
 import type { PostCallEvent, ScoreRequest } from "./inference.js";
@@ -166,11 +166,6 @@ export class ImportValidationError extends Error {
   }
 }
 
-/** The members of an import event, as the server names them. */
-const EVENT_MEMBERS = ["event_id", "type", "event_time", "score", "post_call", "identity", "label"] as const;
-/** Members Go leaves as they were on a `null`: the strings and the time. */
-const EVENT_NULL_KEEPS = ["event_id", "type", "event_time"] as const;
-
 const isPlainObject = (v: unknown): v is Record<string, unknown> =>
   typeof v === "object" && v !== null && !Array.isArray(v);
 
@@ -210,11 +205,10 @@ export class Imports {
    */
   async send(batch: ImportBatch, opts: { timeoutMs?: number } = {}): Promise<ImportResult> {
     // Guard the wire form, so a `toJSON` can't swap a scrubbed payload back.
-    const wired = wireRequest(batch) as unknown;
-    if (!isPlainObject(wired)) throw new ImportValidationError("batch", "must be an object");
-    // The server decodes `Events` as `events` and keeps the last such key, so
-    // send exactly one, under its own name, and guard that.
-    const c = canonicalKeys(wired, ["import_id", "events"], ["import_id"]);
+    // The server decodes `Events` as `events` and keeps the last such key, at
+    // every depth, so send exactly what it will read and guard that.
+    const c = canonicalRequest("import", wireRequest(batch));
+    if (!isPlainObject(c)) throw new ImportValidationError("batch", "must be an object");
     const events = c["events"];
     if (!Array.isArray(events) || events.length < 1 || events.length > MAX_IMPORT_EVENTS) {
       throw new ImportValidationError("events", `must be an array of 1 to ${MAX_IMPORT_EVENTS} events`);
@@ -228,14 +222,13 @@ export class Imports {
   }
 
   /**
-   * Guards every payload an event carries. Mis-cased or repeated members are
-   * collapsed as the server decodes them, last one winning, and a payload
-   * that doesn't match `type` is guarded too: the server rejects that event,
-   * but only once it has arrived.
+   * Guards every payload an (already canonical) event carries. A payload that
+   * doesn't match `type` is guarded too: the server rejects that event, but
+   * only once it has arrived.
    */
   private prepareEvent(e: unknown, i: number): ImportEvent {
     if (!isPlainObject(e)) return e as ImportEvent;
-    const out = canonicalKeys(e, EVENT_MEMBERS, EVENT_NULL_KEEPS);
+    const out = { ...e };
     for (const key of ["score", "identity"] as const) {
       const v = out[key];
       if (v === undefined || v === null) continue;

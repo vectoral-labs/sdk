@@ -157,6 +157,89 @@ export function canonicalKeys(
 const isRecord = (v: unknown): v is Record<string, unknown> =>
   typeof v === "object" && v !== null && !Array.isArray(v);
 
+/**
+ * An object the server decodes by field name: its fields (a nested object, a
+ * list of objects, or `null` for a leaf), and the fields Go leaves as they
+ * were on a `null` (strings, times and struct values, as opposed to pointers).
+ */
+interface Shape {
+  fields: Readonly<Record<string, Node>>;
+  nullKeeps?: readonly string[];
+}
+type Node = Shape | { each: Shape } | null;
+
+const leaves = (...names: string[]): Record<string, null> =>
+  Object.fromEntries(names.map((n) => [n, null]));
+
+const IDENTIFIER: Shape = { fields: leaves("provider", "value", "value_sha256") };
+const HINT: Shape = { fields: leaves("type", "level", "observed_at", "note") };
+const CONTEXT: Shape = {
+  fields: {
+    ...leaves(
+      "plan_type",
+      "has_payment_method",
+      "email_verified",
+      "identity_verified",
+      "prior_chargeback",
+      "billing_delinquent",
+      "trust_label",
+      "trial_started_at",
+      "trial_credit_remaining",
+      "card_on_file",
+      "card_funding",
+      "card_country",
+      "issuer_payment_account_reference",
+    ),
+    customer_scoped_payment_identifier: IDENTIFIER,
+    customer_risk_hints: { each: HINT },
+  },
+};
+const ACCOUNT: Shape = {
+  fields: { first_seen: null, subscription_tier: null, context: CONTEXT },
+  nullKeeps: ["subscription_tier"],
+};
+// `account` is a struct value on the server, so `"account": null` changes nothing.
+const SCORE: Shape = { fields: { account: ACCOUNT }, nullKeeps: ["account"] };
+const IDENTITY: Shape = { fields: { context: CONTEXT } };
+const IMPORT_EVENT: Shape = {
+  fields: { ...leaves("event_id", "type", "event_time", "post_call", "label"), score: SCORE, identity: IDENTITY },
+  nullKeeps: ["event_id", "type", "event_time"],
+};
+const IMPORT_BATCH: Shape = {
+  fields: { import_id: null, events: { each: IMPORT_EVENT } },
+  nullKeeps: ["import_id"],
+};
+
+const SHAPES = {
+  score: SCORE,
+  identity: IDENTITY,
+  context: CONTEXT,
+  account: ACCOUNT,
+  import: IMPORT_BATCH,
+} as const;
+
+function canonicalize(v: unknown, node: Node): unknown {
+  if (node === null) return v;
+  if ("each" in node) return Array.isArray(v) ? v.map((e) => canonicalize(e, node.each)) : v;
+  if (!isRecord(v)) return v;
+  const c = canonicalKeys(v, Object.keys(node.fields), node.nullKeeps);
+  for (const [name, child] of Object.entries(node.fields)) {
+    if (child !== null && Object.hasOwn(c, name)) c[name] = canonicalize(c[name], child);
+  }
+  return c;
+}
+
+/**
+ * The body as the server will decode it: at every depth, each object the
+ * server reads by field name has its keys matched as Go matches them
+ * (case-insensitively, the last one winning) and spelled the server's way.
+ * Unknown keys are kept. The guard runs only on this form, so it never has to
+ * think about a mis-cased or repeated key.
+ */
+export function canonicalRequest(scope: keyof typeof SHAPES, body: unknown): unknown {
+  return canonicalize(body, SHAPES[scope]);
+}
+
 /** A leaf we scan: strings, plus every number by its exact JSON text (a PAN passed as a number). */
 const suspect = (v: unknown): boolean => {
   if (typeof v === "string") return looksLikeCardNumber(v);
@@ -263,7 +346,7 @@ function scrubRecordContext(
     if (dropFlaggedKey(key, path, out)) continue;
     const p = joinPath(path, key);
     let kept: unknown;
-    switch (foldKey(key)) {
+    switch (key) {
       case "customer_scoped_payment_identifier":
         kept = isRecord(value)
           ? scrubObject(
@@ -358,7 +441,7 @@ const SERVER_PREFIX: Record<GuardScope, string> = {
 export function guardRequest<T>(scope: GuardScope, req: T): Guarded<T> {
   const warnings: ContextWarning[] = [];
   const hints: { index?: number[] } = {};
-  const w = wireRequest(req) as unknown;
+  const w = canonicalRequest(scope, wireRequest(req));
   let body: unknown;
   if (scope === "context") {
     body = scrubContext(w, "", warnings, hints);
@@ -366,10 +449,8 @@ export function guardRequest<T>(scope: GuardScope, req: T): Guarded<T> {
     // Not a request at all (plain JS): scan it as a value.
     body = scrub(w, "", warnings);
   } else {
-    // The server decodes keys case-insensitively and keeps the last, so
-    // `Account` is the account: send one, under the server's own name.
     const member = scope === "score" ? "account" : "context";
-    const c = canonicalKeys(w, [member]);
+    const c = w;
     if (Object.hasOwn(c, member)) {
       const v =
         scope === "score"
@@ -395,8 +476,7 @@ function guardAccountWire(
     // A toJSON that returns a non-object: scan it as a value.
     return scrub(w, path, warnings);
   }
-  // The server decodes keys case-insensitively, so `Context` is the context.
-  const c = canonicalKeys(w, ["context"]);
+  const c = w;
   for (const key of Object.keys(c)) {
     if (dropFlaggedKey(key, path, warnings)) {
       delete c[key];
@@ -421,7 +501,7 @@ export interface GuardedAccount {
 export function guardAccount(account: AccountBlock | undefined): GuardedAccount {
   if (!account) return { account, warnings: [] };
   const warnings: ContextWarning[] = [];
-  const w = guardAccountWire(wireRequest(account), "account", warnings, {});
+  const w = guardAccountWire(canonicalRequest("account", wireRequest(account)), "account", warnings, {});
   return { account: w as AccountBlock | undefined, warnings };
 }
 
@@ -431,7 +511,7 @@ export function guardContext(
   path: string,
 ): { context: unknown; warnings: ContextWarning[] } {
   const warnings: ContextWarning[] = [];
-  return { context: scrubContext(wireRequest(context), path, warnings, {}), warnings };
+  return { context: scrubContext(canonicalRequest("context", wireRequest(context)), path, warnings, {}), warnings };
 }
 
 /** A guard warning as a sentence for `onWarning`. Never holds a value. */
