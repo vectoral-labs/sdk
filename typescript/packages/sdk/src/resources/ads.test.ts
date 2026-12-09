@@ -186,6 +186,16 @@ describe("ads.sendTurns", () => {
     expect(server.requests).toHaveLength(1);
   });
 
+  it.each([{ ok: true }, { ok: true, accepted: "1" }, { ok: true, accepted: 2 }])(
+    "rejects an acknowledgement whose accepted count is not the batch length: %j",
+    async (body) => {
+      server.on("POST /v1/events/ad-turns", { status: 202, body });
+      await expect(v.ads.sendTurns([{ account_id: "a", turn_id: "t", eligible: 1 }])).rejects.toMatchObject({
+        code: "invalid_response",
+      });
+    },
+  );
+
   it("rejects a 2xx that is not an acknowledgement", async () => {
     server.on("POST /v1/events/ad-turns", { status: 200, body: { message: "ok" } });
     await expect(v.ads.sendTurns([{ account_id: "a", turn_id: "t", eligible: 1 }])).rejects.toMatchObject({

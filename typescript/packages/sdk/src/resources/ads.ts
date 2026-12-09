@@ -7,6 +7,7 @@
 
 import type { Transport } from "../http.js";
 import { assertAck } from "../http.js";
+import { VectoralError } from "../errors.js";
 import { wireRequest, looksLikeCardNumber } from "../cardguard.js";
 
 /** One turn's ad opportunities, counted under your own rules. */
@@ -290,6 +291,17 @@ export class Ads {
         // one received wins. So it is the caller's call.
         idempotent: options.retryOnBusy === true,
       })
-      .then(assertAck);
+      .then(assertAck)
+      .then((ack) => {
+        // `accepted` is the whole batch, by contract. A missing or mistyped
+        // count is a gateway or version-skew answer, not a delivery.
+        if (ack.accepted !== body.turns.length) {
+          throw new VectoralError(
+            "vectoral: ad turns not acknowledged (expected `accepted` to equal the batch length)",
+            { code: "invalid_response", status: 200, responseBody: JSON.stringify(ack) },
+          );
+        }
+        return ack;
+      });
   }
 }
