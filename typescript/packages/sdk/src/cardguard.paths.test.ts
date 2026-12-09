@@ -4,7 +4,7 @@
 
 import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { AdTurnValidationError, Vectoral } from "./index.js";
+import { AdTurnValidationError, ImportValidationError, Vectoral } from "./index.js";
 import type { CustomerRiskHint } from "./index.js";
 import { startMockServer, type MockServer } from "./test-support/mock-server.js";
 
@@ -160,7 +160,8 @@ describe("the card guard on every path, against the server's vectors", () => {
     expect(warnings[0]).toContain("events[0].score.account.context.trust_label");
     expect(warnings[1]).toContain("events[1].score.account.context.trust_label");
     expect(warnings[2]).toContain("events[2].identity.context.customer_risk_hints[0].note");
-    expect(warnings[3]).toContain("events[3].Identity.Context.plan_type");
+    // Mis-cased keys are sent, and named, as the server spells them.
+    expect(warnings[3]).toContain("events[3].identity.context.plan_type");
     // Everything else is sent as it was.
     const sent = (server.requests[0]!.body as { events: Record<string, unknown>[] }).events;
     expect(sent).toHaveLength(events.length);
@@ -171,6 +172,98 @@ describe("the card guard on every path, against the server's vectors", () => {
       identity: { account_id: "u1", context: { customer_risk_hints: [{ type: "other", level: "low" }] } },
     });
     expect(sent[4]).toEqual(events[4]);
+  });
+
+  it("imports.send() guards every key the server decodes as events, and sends one", async () => {
+    server.on("POST /v1/import", { body: { accepted: 0 } });
+    const t = "2026-12-01T00:00:00Z";
+    for (const vec of flagged.slice(0, 20)) {
+      const ev = (id: string) => ({
+        type: "identity",
+        event_id: id,
+        event_time: t,
+        identity: { account_id: "a", context: { trust_label: vec.input } },
+      });
+      // Go keeps the last key matching `events`, whatever its case.
+      for (const key of ["Events", "EVENTS", "event\u017f"]) {
+        server.requests.length = 0;
+        await v.imports.send({ events: [ev("first")], [key]: [ev("last")] } as never);
+        const body = server.requests[0]!.body as Record<string, unknown>;
+        expect(Object.keys(body)).toEqual(["events"]);
+        expect((body.events as { event_id: string }[]).map((e) => e.event_id)).toEqual(["last"]);
+        expectNotSent(vec.input);
+      }
+    }
+  });
+
+  it("imports.send() collapses mis-cased event members, the last one winning", async () => {
+    server.on("POST /v1/import", { body: { accepted: 0 } });
+    await v.imports.send({
+      Import_ID: "imp-1",
+      events: [
+        {
+          type: "score",
+          Event_ID: "e1",
+          event_time: "2026-12-01T00:00:00Z",
+          Score: { account_id: "u1", account: { context: { plan_type: "pro" } } },
+          SCORE: { account_id: "u1", Account: { context: { trust_label: "4242424242424242" } } },
+          Identity: null,
+          extra: "kept",
+        },
+      ],
+    } as never);
+    expect(server.requests[0]!.body).toEqual({
+      import_id: "imp-1",
+      events: [
+        {
+          type: "score",
+          event_id: "e1",
+          event_time: "2026-12-01T00:00:00Z",
+          score: { account_id: "u1", account: { context: {} } },
+          identity: null,
+          extra: "kept",
+        },
+      ],
+    });
+    expect(warnings).toEqual([expect.stringContaining("events[0].score.account.context.trust_label")]);
+  });
+
+  it("imports.send() refuses a batch without 1 to 1,000 events, before any request", async () => {
+    for (const batch of [
+      { Events: "nope" },
+      {},
+      { events: [] },
+      { events: null },
+      { events: [{}], Events: null },
+      { events: Array.from({ length: 1001 }, () => ({})) },
+      "nope",
+      null,
+    ]) {
+      const err = await v.imports.send(batch as never).catch((e: unknown) => e);
+      expect(err).toBeInstanceOf(ImportValidationError);
+    }
+    expect(server.requests).toHaveLength(0);
+  });
+
+  it("identity.record() and inference.score() send one mis-cased context or account, guarded", async () => {
+    server.on("POST /v1/identity", { body: { ok: true } });
+    const a = await v.identity.record({
+      account_id: "u1",
+      context: { plan_type: "pro" },
+      Context: { trust_label: "4242424242424242" },
+    } as never);
+    expect(server.requests[0]!.body).toEqual({ account_id: "u1", context: {} });
+    expect(a.warnings).toEqual([{ field: "context.trust_label", reason: "possible_card_number" }]);
+
+    server.on("POST /v1/score", { body: SCORE_OK });
+    const b = await v.inference.score({
+      account_id: "u1",
+      account: { subscription_tier: "pro" },
+      ACCOUNT: { subscription_tier: "4242424242424242" },
+      request: {},
+    } as never);
+    expect(server.requests[1]!.body).toEqual({ account_id: "u1", account: {}, request: {} });
+    expect(b.warnings).toEqual([{ field: "account.subscription_tier", reason: "possible_card_number" }]);
   });
 
   it("ads.sendTurns() refuses each one as a turn_id, before any request", async () => {

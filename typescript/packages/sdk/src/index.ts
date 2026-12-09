@@ -128,7 +128,7 @@ export type {
   Stats,
 } from "./resources/accounts.js";
 
-export { Imports, Data } from "./resources/data.js";
+export { Imports, Data, ImportValidationError } from "./resources/data.js";
 export type {
   ImportEvent,
   ImportBatch,

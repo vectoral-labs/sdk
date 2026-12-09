@@ -223,7 +223,12 @@ The same guard runs on `identity.record()`'s `context`, on
 `accounts.setContext()`, and on every event in `imports.send()`: a score
 event's `account` (with or without `request`) and an identity event's
 `context`. An import has no per-event response, so each dropped field goes to
-`onWarning` as `events[i].<payload>.<path>`.
+`onWarning` as `events[i].<payload>.<path>`. The server matches keys
+case-insensitively and keeps the last, so the SDK does the same before
+guarding: a mis-cased or repeated `events`, `account`, `context` or event
+member is sent once, under the server's own name. `imports.send()` throws
+`ImportValidationError`, before any request, for a batch without 1 to 1,000
+events.
 
 `request.prompt_text_to_fingerprint` is **always stripped from the wire**, with
 or without fingerprinting configured, and your request object is never mutated.

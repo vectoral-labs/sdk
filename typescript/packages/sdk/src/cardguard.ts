@@ -127,6 +127,33 @@ export function wireRequest<T>(x: T): T {
   }
 }
 
+/**
+ * A key as Go's encoding/json matches it to a field name: case-insensitively,
+ * with U+017F (long s) folding to "s", which toLowerCase doesn't do.
+ */
+export const foldKey = (key: string): string => key.replace(/\u017f/g, "s").toLowerCase();
+
+/**
+ * Copies `obj` with every key the server would decode as one of `names`
+ * collapsed into that name, spelled as the server spells it. Go keeps the last
+ * matching key, so the last one wins here too, and a `null` wins unless the
+ * name is in `nullKeeps` (a string or time field, which Go leaves as it was).
+ * Other keys are kept as they are.
+ */
+export function canonicalKeys(
+  obj: Record<string, unknown>,
+  names: readonly string[],
+  nullKeeps: readonly string[] = [],
+): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const [key, v] of Object.entries(obj)) {
+    const name = names.find((n) => n === foldKey(key));
+    if (name === undefined) put(out, key, v);
+    else if (v !== null || !nullKeeps.includes(name)) put(out, name, v);
+  }
+  return out;
+}
+
 const isRecord = (v: unknown): v is Record<string, unknown> =>
   typeof v === "object" && v !== null && !Array.isArray(v);
 
@@ -236,7 +263,7 @@ function scrubRecordContext(
     if (dropFlaggedKey(key, path, out)) continue;
     const p = joinPath(path, key);
     let kept: unknown;
-    switch (key.toLowerCase()) {
+    switch (foldKey(key)) {
       case "customer_scoped_payment_identifier":
         kept = isRecord(value)
           ? scrubObject(
@@ -339,18 +366,19 @@ export function guardRequest<T>(scope: GuardScope, req: T): Guarded<T> {
     // Not a request at all (plain JS): scan it as a value.
     body = scrub(w, "", warnings);
   } else {
-    // The server decodes keys case-insensitively, so `Account` is the account.
+    // The server decodes keys case-insensitively and keeps the last, so
+    // `Account` is the account: send one, under the server's own name.
     const member = scope === "score" ? "account" : "context";
-    for (const key of Object.keys(w)) {
-      if (key.toLowerCase() !== member) continue;
+    const c = canonicalKeys(w, [member]);
+    if (Object.hasOwn(c, member)) {
       const v =
         scope === "score"
-          ? guardAccountWire(w[key], key, warnings, hints)
-          : scrubContext(w[key], key, warnings, hints);
-      if (v === undefined) delete w[key];
-      else w[key] = v;
+          ? guardAccountWire(c[member], member, warnings, hints)
+          : scrubContext(c[member], member, warnings, hints);
+      if (v === undefined) delete c[member];
+      else c[member] = v;
     }
-    body = w;
+    body = c;
   }
   const out: Guarded<T> = { body: body as T, warnings };
   if (hints.index) out.hintIndex = { prefix: SERVER_PREFIX[scope], index: hints.index };
@@ -368,20 +396,20 @@ function guardAccountWire(
     return scrub(w, path, warnings);
   }
   // The server decodes keys case-insensitively, so `Context` is the context.
-  for (const key of Object.keys(w)) {
-    const name = key.toLowerCase();
+  const c = canonicalKeys(w, ["context"]);
+  for (const key of Object.keys(c)) {
     if (dropFlaggedKey(key, path, warnings)) {
-      delete w[key];
+      delete c[key];
       continue;
     }
     // Every member is scanned: `first_seen` and anything the type does not
     // name get the generic walk, so a card number cannot ride in beside `context`.
     const p = joinPath(path, key);
-    const v = name === "context" ? scrubContext(w[key], p, warnings, hints) : scrub(w[key], p, warnings);
-    if (v === undefined) delete w[key];
-    else w[key] = v;
+    const v = key === "context" ? scrubContext(c[key], p, warnings, hints) : scrub(c[key], p, warnings);
+    if (v === undefined) delete c[key];
+    else c[key] = v;
   }
-  return w;
+  return c;
 }
 
 export interface GuardedAccount {

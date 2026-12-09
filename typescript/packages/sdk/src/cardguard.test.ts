@@ -79,9 +79,18 @@ describe("guardAccount", () => {
     },
   );
 
-  it("still sends an explicit [] hints list under a mis-cased context", () => {
+  it("still sends an explicit [] hints list under a mis-cased context, as `context`", () => {
     const account = { Context: { customer_risk_hints: [] } } as unknown as AccountBlock;
-    expect(guardAccount(account).account).toEqual({ Context: { customer_risk_hints: [] } });
+    expect(guardAccount(account).account).toEqual({ context: { customer_risk_hints: [] } });
+  });
+
+  it("sends one context, the last mis-cased copy as the server reads it, guarded", () => {
+    const account = JSON.parse(
+      '{"context":{"plan_type":"pro"},"CONTEXT":{"trust_label":"4242424242424242"}}',
+    ) as AccountBlock;
+    const g = guardAccount(account);
+    expect(g.account).toEqual({ context: {} });
+    expect(g.warnings).toEqual([{ field: "account.context.trust_label", reason: "possible_card_number" }]);
   });
 
   it("passes undefined through", () => {

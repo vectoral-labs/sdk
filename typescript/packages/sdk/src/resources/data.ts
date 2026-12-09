@@ -4,7 +4,7 @@
 
 import type { Transport } from "../http.js";
 import { seg } from "../http.js";
-import { describeWarning, guardRequest, wireRequest } from "../cardguard.js";
+import { canonicalKeys, describeWarning, guardRequest, wireRequest } from "../cardguard.js";
 import type { Guarded } from "../cardguard.js";
 import type { IdentityEvent } from "./identity.js";
 import type { PostCallEvent, ScoreRequest } from "./inference.js";
@@ -148,6 +148,32 @@ export interface IntegrationStatus {
   payloads: { endpoint: string; calls: number; signals: IntegrationSignal[] }[];
 }
 
+/** Most events in one import batch. */
+const MAX_IMPORT_EVENTS = 1_000;
+
+/**
+ * Thrown by `imports.send()` for a batch the server would refuse as a whole,
+ * before any request is made. Never carries a value from the batch.
+ */
+export class ImportValidationError extends Error {
+  /** The batch member at fault: `batch` or `events`. */
+  readonly field: string;
+
+  constructor(field: string, detail: string) {
+    super(`import batch: ${field}: ${detail}`);
+    this.name = "ImportValidationError";
+    this.field = field;
+  }
+}
+
+/** The members of an import event, as the server names them. */
+const EVENT_MEMBERS = ["event_id", "type", "event_time", "score", "post_call", "identity", "label"] as const;
+/** Members Go leaves as they were on a `null`: the strings and the time. */
+const EVENT_NULL_KEEPS = ["event_id", "type", "event_time"] as const;
+
+const isPlainObject = (v: unknown): v is Record<string, unknown> =>
+  typeof v === "object" && v !== null && !Array.isArray(v);
+
 /** Batches can be large; give them longer than a scoring call. */
 const IMPORT_TIMEOUT_FLOOR_MS = 30_000;
 
@@ -182,36 +208,41 @@ export class Imports {
    * and a repeat reports `duplicate`. The HTTP timeout is at least 30 s, or
    * `timeoutMs` if you pass a larger one.
    */
-  send(batch: ImportBatch, opts: { timeoutMs?: number } = {}): Promise<ImportResult> {
+  async send(batch: ImportBatch, opts: { timeoutMs?: number } = {}): Promise<ImportResult> {
     // Guard the wire form, so a `toJSON` can't swap a scrubbed payload back.
-    const wired = wireRequest(batch);
-    const body: ImportBatch = {
-      ...wired,
-      events: wired.events.map((e, i) => this.prepareEvent(e, i)),
-    };
+    const wired = wireRequest(batch) as unknown;
+    if (!isPlainObject(wired)) throw new ImportValidationError("batch", "must be an object");
+    // The server decodes `Events` as `events` and keeps the last such key, so
+    // send exactly one, under its own name, and guard that.
+    const c = canonicalKeys(wired, ["import_id", "events"], ["import_id"]);
+    const events = c["events"];
+    if (!Array.isArray(events) || events.length < 1 || events.length > MAX_IMPORT_EVENTS) {
+      throw new ImportValidationError("events", `must be an array of 1 to ${MAX_IMPORT_EVENTS} events`);
+    }
+    const prepared = events.map((e: unknown, i) => this.prepareEvent(e, i));
+    const body = { ...c, events: prepared } as unknown as ImportBatch;
     return this.transport.post<ImportResult>("/v1/import", body, {
-      idempotent: wired.events.every((e) => e?.event_id !== undefined && e.event_id !== ""),
+      idempotent: prepared.every((e) => typeof e.event_id === "string" && e.event_id !== ""),
       timeoutMs: Math.max(opts.timeoutMs ?? 0, IMPORT_TIMEOUT_FLOOR_MS),
     });
   }
 
   /**
-   * Guards every payload an event carries. Keys are matched case-insensitively,
-   * as the server decodes them, and a payload that doesn't match `type` is
-   * guarded too: the server rejects that event, but only once it has arrived.
+   * Guards every payload an event carries. Mis-cased or repeated members are
+   * collapsed as the server decodes them, last one winning, and a payload
+   * that doesn't match `type` is guarded too: the server rejects that event,
+   * but only once it has arrived.
    */
-  private prepareEvent(e: ImportEvent, i: number): ImportEvent {
-    if (typeof e !== "object" || e === null || Array.isArray(e)) return e;
-    const out: Record<string, unknown> = { ...e };
-    for (const key of Object.keys(out)) {
-      const name = key.toLowerCase();
-      let g: Guarded<unknown> | undefined;
-      if (name === "score" && typeof out[key] === "object" && out[key] !== null) {
-        g = this.prepareScore(out[key] as ScoreRequest);
-      } else if (name === "identity") {
-        g = guardRequest("identity", out[key]);
-      }
-      if (!g) continue;
+  private prepareEvent(e: unknown, i: number): ImportEvent {
+    if (!isPlainObject(e)) return e as ImportEvent;
+    const out = canonicalKeys(e, EVENT_MEMBERS, EVENT_NULL_KEEPS);
+    for (const key of ["score", "identity"] as const) {
+      const v = out[key];
+      if (v === undefined || v === null) continue;
+      const g: Guarded<unknown> =
+        key === "score" && isPlainObject(v)
+          ? this.prepareScore(v as unknown as ScoreRequest)
+          : guardRequest(key, v);
       out[key] = g.body;
       for (const w of g.warnings) this.onWarning?.(describeWarning(w, `events[${i}].${key}.`));
     }

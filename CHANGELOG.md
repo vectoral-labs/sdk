@@ -67,7 +67,10 @@ share a version.
   names the field, never the value. `inference.score()`, `identity.record()` and
   `accounts.setContext()` now return `warnings`. `imports.send()` guards every
   imported score event's `account` and identity event's `context`, and reports
-  each drop through `onWarning`. A hint index in `warnings` is always the
+  each drop through `onWarning`. Mis-cased or repeated keys (`Events`,
+  `Account`, `Context`) are collapsed the way the server decodes them, last one
+  winning, so none can carry a value around the guard. `imports.send()` throws
+  `ImportValidationError` for a batch without 1 to 1,000 events. A hint index in `warnings` is always the
   hint's position in your list, the server's included. Tested against the same
   vectors as the server-side check.
 - `request.ad.eligible` on `inference.score()` and the `ad_eligible`,
