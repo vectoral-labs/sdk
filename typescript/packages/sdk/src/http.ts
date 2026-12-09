@@ -90,6 +90,26 @@ const delay = (ms: number): Promise<void> =>
 /** Exponential backoff with a 5s cap. */
 const backoffMs = (attempt: number): number => Math.min(200 * 2 ** attempt, 5000);
 
+/** The longest a server's `Retry-After` can hold an automatic retry. */
+const MAX_RETRY_AFTER_MS = 10_000;
+
+/**
+ * A `Retry-After` header as milliseconds: delta-seconds or an HTTP-date.
+ * `undefined` when absent or unparseable; never negative.
+ */
+export function parseRetryAfter(
+  header: string | null | undefined,
+  now: number = Date.now(),
+): number | undefined {
+  if (header === null || header === undefined) return undefined;
+  const v = header.trim();
+  if (/^\d+$/.test(v)) return Number(v) * 1000;
+  // An HTTP-date always names its month; this keeps `-5` and the like out of
+  // Date.parse, which reads them as years.
+  const at = /[a-z]/i.test(v) ? Date.parse(v) : NaN;
+  return Number.isNaN(at) ? undefined : Math.max(0, at - now);
+}
+
 export class Transport {
   constructor(private readonly opts: TransportOptions) {}
 
@@ -133,7 +153,10 @@ export class Transport {
         const retryable = err instanceof VectoralError && err.transient;
         if (retryable && attempt < maxAttempts) {
           attempt += 1;
-          await delay(backoffMs(attempt));
+          // A server that says when to come back is believed, up to a cap, and
+          // never retried sooner than our own backoff.
+          const hinted = Math.min(err.retryAfterMs ?? 0, MAX_RETRY_AFTER_MS);
+          await delay(Math.max(backoffMs(attempt), hinted));
           continue;
         }
         throw err;
@@ -211,10 +234,12 @@ export class Transport {
       } catch {
         // non-JSON error body (e.g. a load balancer HTML page); keep statusText
       }
+      const retryAfterMs = parseRetryAfter(res.headers?.get("retry-after"));
       throw new VectoralError(`vectoral ${res.status}: ${message}`, {
         code: "http_error",
         status: res.status,
         responseBody: text,
+        ...(retryAfterMs !== undefined ? { retryAfterMs } : {}),
       });
     }
 

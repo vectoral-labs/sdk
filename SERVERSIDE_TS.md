@@ -59,7 +59,10 @@ import, the registration follow-ups, sensor verification, webhook
 verification). It adds fail-open handling and in-process prompt
 fingerprinting. It retries transient failures for you on reads, and on writes
 **only when the call carries an `event_id`**. **`inference.score()` is the
-exception** — it never retries, even with an `event_id`.
+exception** — it never retries, even with an `event_id`. So is
+`ads.sendTurns()` by default: the last turn received wins, so a retry could
+overwrite a newer count. Pass `retryOnBusy: true` to opt in; it waits for a
+`503`'s `Retry-After`.
 
 ## Guardrails
 

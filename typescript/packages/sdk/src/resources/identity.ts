@@ -3,9 +3,20 @@
 
 import type { Transport } from "../http.js";
 import { assertAck } from "../http.js";
-import type { OkResponse } from "./inference.js";
+import { guardRequest, withWarnings } from "../cardguard.js";
+import type { AccountContextBlock, ContextWriteResponse } from "./inference.js";
 
-export type IdentityEventType = "signup" | "login" | "dashboard";
+/**
+ * `trial_started` and `payment_method_added` carry the trial and card fields in
+ * `context`. Any other value is accepted and stored as sent, but only the
+ * literal `signup` feeds signup detection.
+ */
+export type IdentityEventType =
+  | "signup"
+  | "login"
+  | "dashboard"
+  | "trial_started"
+  | "payment_method_added";
 
 export interface IdentityEvent {
   /** Created if not already present, so identity-only accounts still surface. */
@@ -32,6 +43,17 @@ export interface IdentityEvent {
    * never rejected.
    */
   registration_id?: string;
+  /**
+   * Account context, stored and merged exactly like `accounts.setContext()`.
+   * Send `trial_started` with `trial_started_at`, and `payment_method_added`
+   * with `card_on_file`, `customer_scoped_payment_identifier` and the other
+   * card fields. The call is dated when the server receives it; there is no
+   * event timestamp, so a card's link time is when this call arrives.
+   *
+   * Never a card number: a value that looks like one is dropped before
+   * sending, and named in the response `warnings`.
+   */
+  context?: AccountContextBlock;
 }
 
 export class Identity {
@@ -44,12 +66,16 @@ export class Identity {
    * query unions both sources, so mixing raw addresses on one and tokens on the
    * other splits your own sybil graph.
    */
-  record(event: IdentityEvent): Promise<OkResponse> {
-    return this.transport
-      .post<OkResponse>("/v1/identity", event, {
+  async record(event: IdentityEvent): Promise<ContextWriteResponse> {
+    // The guard works on what JSON.stringify will send: an event's own
+    // `toJSON` must not be able to swap the scrubbed context back in.
+    const guarded = guardRequest("identity", event);
+    const res = await this.transport
+      .post<ContextWriteResponse>("/v1/identity", guarded.body, {
         idempotent: event.event_id !== undefined,
       })
       .then(assertAck);
+    return withWarnings(res, guarded);
   }
 
   /**
@@ -60,7 +86,7 @@ export class Identity {
     accountId: string,
     registrationId: string,
     extra: Omit<IdentityEvent, "account_id" | "registration_id" | "event_type"> = {},
-  ): Promise<OkResponse> {
+  ): Promise<ContextWriteResponse> {
     return this.record({
       ...extra,
       account_id: accountId,

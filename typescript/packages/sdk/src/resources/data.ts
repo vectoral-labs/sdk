@@ -4,6 +4,8 @@
 
 import type { Transport } from "../http.js";
 import { seg } from "../http.js";
+import { canonicalRequest, describeWarning, guardRequest, wireRequest } from "../cardguard.js";
+import type { Guarded } from "../cardguard.js";
 import type { IdentityEvent } from "./identity.js";
 import type { PostCallEvent, ScoreRequest } from "./inference.js";
 import type { LabelRequest } from "./labels.js";
@@ -146,18 +148,40 @@ export interface IntegrationStatus {
   payloads: { endpoint: string; calls: number; signals: IntegrationSignal[] }[];
 }
 
+/** Most events in one import batch. */
+const MAX_IMPORT_EVENTS = 1_000;
+
+/**
+ * Thrown by `imports.send()` for a batch the server would refuse as a whole,
+ * before any request is made. Never carries a value from the batch.
+ */
+export class ImportValidationError extends Error {
+  /** The batch member at fault: `batch` or `events`. */
+  readonly field: string;
+
+  constructor(field: string, detail: string) {
+    super(`import batch: ${field}: ${detail}`);
+    this.name = "ImportValidationError";
+    this.field = field;
+  }
+}
+
+const isPlainObject = (v: unknown): v is Record<string, unknown> =>
+  typeof v === "object" && v !== null && !Array.isArray(v);
+
 /** Batches can be large; give them longer than a scoring call. */
 const IMPORT_TIMEOUT_FLOOR_MS = 30_000;
 
 export class Imports {
   /**
-   * `prepareScore` is `Inference.prepare`: it strips the local-only
-   * `request.prompt_text_to_fingerprint` and fingerprints with the client's
-   * salt, exactly as `inference.score()` does.
+   * `prepareScore` is `Inference.prepareGuarded`: it guards `account`, strips
+   * the local-only `request.prompt_text_to_fingerprint` and fingerprints with
+   * the client's salt, exactly as `inference.score()` does.
    */
   constructor(
     private readonly transport: Transport,
-    private readonly prepareScore: (req: ScoreRequest) => ScoreRequest,
+    private readonly prepareScore: (req: ScoreRequest) => Guarded<ScoreRequest>,
+    private readonly onWarning?: (message: string) => void,
   ) {}
 
   /**
@@ -165,26 +189,57 @@ export class Imports {
    * check `rejected` and each `results[].reason`. Imported rows are inert —
    * never scored at ingest, never counted against spend caps.
    *
-   * A `score` event is prepared the way `inference.score()` prepares a
-   * request: `request.prompt_text_to_fingerprint` is stripped, and turned
-   * into a `prompt_fingerprint` with your salt when fingerprinting is on.
-   * Your batch object is not mutated.
+   * Each event goes through the same card-number guard as the live call it
+   * stands for: a `score` event's `account` and an `identity` event's
+   * `context` lose a value that looks like a card number, whatever the
+   * event's `type` says. An import has no per-event response to carry
+   * `warnings`, so each dropped field goes to `onWarning`, as
+   * `events[i].<payload>.<path>`. A `score` event is also prepared the way
+   * `inference.score()` prepares a request: `request.prompt_text_to_fingerprint`
+   * is stripped, and turned into a `prompt_fingerprint` with your salt when
+   * fingerprinting is on. Your batch object is not mutated.
    *
    * Every event requires an `event_id`, so a transient failure is retried
    * and a repeat reports `duplicate`. The HTTP timeout is at least 30 s, or
    * `timeoutMs` if you pass a larger one.
    */
-  send(batch: ImportBatch, opts: { timeoutMs?: number } = {}): Promise<ImportResult> {
-    const body: ImportBatch = {
-      ...batch,
-      events: batch.events.map((e) =>
-        e.score?.request ? { ...e, score: this.prepareScore(e.score) } : e,
-      ),
-    };
+  async send(batch: ImportBatch, opts: { timeoutMs?: number } = {}): Promise<ImportResult> {
+    // Guard the wire form, so a `toJSON` can't swap a scrubbed payload back.
+    // The server decodes `Events` as `events` and keeps the last such key, at
+    // every depth, so send exactly what it will read and guard that.
+    const c = canonicalRequest("import", wireRequest(batch));
+    if (!isPlainObject(c)) throw new ImportValidationError("batch", "must be an object");
+    const events = c["events"];
+    if (!Array.isArray(events) || events.length < 1 || events.length > MAX_IMPORT_EVENTS) {
+      throw new ImportValidationError("events", `must be an array of 1 to ${MAX_IMPORT_EVENTS} events`);
+    }
+    const prepared = events.map((e: unknown, i) => this.prepareEvent(e, i));
+    const body = { ...c, events: prepared } as unknown as ImportBatch;
     return this.transport.post<ImportResult>("/v1/import", body, {
-      idempotent: batch.events.every((e) => e.event_id !== undefined && e.event_id !== ""),
+      idempotent: prepared.every((e) => typeof e?.event_id === "string" && e.event_id !== ""),
       timeoutMs: Math.max(opts.timeoutMs ?? 0, IMPORT_TIMEOUT_FLOOR_MS),
     });
+  }
+
+  /**
+   * Guards every payload an (already canonical) event carries. A payload that
+   * doesn't match `type` is guarded too: the server rejects that event, but
+   * only once it has arrived.
+   */
+  private prepareEvent(e: unknown, i: number): ImportEvent {
+    if (!isPlainObject(e)) return e as ImportEvent;
+    const out = { ...e };
+    for (const key of ["score", "identity"] as const) {
+      const v = out[key];
+      if (v === undefined || v === null) continue;
+      const g: Guarded<unknown> =
+        key === "score" && isPlainObject(v)
+          ? this.prepareScore(v as unknown as ScoreRequest)
+          : guardRequest(key, v);
+      out[key] = g.body;
+      for (const w of g.warnings) this.onWarning?.(describeWarning(w, `events[${i}].${key}.`));
+    }
+    return out as unknown as ImportEvent;
   }
 
   /** Combined status of every batch sent under `importId`. 404 if unknown. */
