@@ -3,7 +3,14 @@
 
 import type { Transport } from "../http.js";
 import { assertAck, seg } from "../http.js";
-import type { AccountContextBlock, OkResponse, ReasonCode, Tier } from "./inference.js";
+import { guardContext, withWarnings } from "../cardguard.js";
+import type {
+  AccountContextBlock,
+  ContextWriteResponse,
+  OkResponse,
+  ReasonCode,
+  Tier,
+} from "./inference.js";
 import type { AccountFlag } from "./flags.js";
 import type { RegistrationDetail } from "./registrations.js";
 import type { FlagLevel } from "./shared.js";
@@ -219,13 +226,23 @@ export class Accounts {
    * keeps its stored value. The same object can go inline as
    * `account.context` on `inference.score()`, where it overrides for that
    * call. Not retried: the call takes no idempotency key.
+   *
+   * The trial, card and `customer_risk_hints` fields are stored. Vectoral never
+   * accepts card numbers: a value that looks like one is dropped before
+   * sending, and named in the response `warnings` (paths are relative to
+   * `context`). Omitted fields stay out of the body.
    */
-  async setContext(accountId: string, context: AccountContextBlock): Promise<OkResponse> {
-    return this.transport
-      .post<OkResponse>(`/v1/accounts/${seg(accountId)}/context`, context, {
+  async setContext(
+    accountId: string,
+    context: AccountContextBlock,
+  ): Promise<ContextWriteResponse> {
+    const g = guardContext(context, "");
+    const res = await this.transport
+      .post<ContextWriteResponse>(`/v1/accounts/${seg(accountId)}/context`, g.context ?? {}, {
         idempotent: false,
       })
       .then(assertAck);
+    return withWarnings(res, g.warnings);
   }
 
   /**

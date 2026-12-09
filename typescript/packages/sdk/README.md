@@ -39,7 +39,12 @@ recognise as `allow`.
 The client also covers the rest of the API: reading a signup verdict back and
 reporting its step-up (`registrations.get()`, `reportStepUp()`), labels that
 settle account flags, `flags`, `accounts`, `imports`, `data`, and
-`sensor.verify()`. To receive webhooks, `parseWebhook()` checks the
+`sensor.verify()`. Account context takes the trial, card and risk-hint fields
+(`account.context` on `inference.score()`, `identity.record()` and
+`accounts.setContext()`), with a guard that drops anything shaped like a card
+number before it leaves your process, and `ads.sendTurns()` reports per-turn ad
+counts, up to 500 turns per call. To receive webhooks, `parseWebhook()` checks
+the
 `x-vectoral-signature` header and parses the body.
 
 ## Documentation

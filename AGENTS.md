@@ -196,3 +196,12 @@ failure: no error anywhere, just a feature that stops working.
 
 `GLOBAL_NAME` in `standalone.ts` is a browser global customers embed via
 `<script>`, not an npm identifier. Renaming it breaks every documented snippet.
+
+## The card-number guard has a contract too
+
+`typescript/packages/sdk/src/cardguard.ts` ports the server's check for card-shaped
+values, and `src/testdata/cardguard_vectors.json` is the contract. Same rule as
+the fingerprint: **on a mismatch, fix the TypeScript, never regenerate the
+vectors from it.** A guard that passes what the server refuses sends a card
+number over the wire, which is the one thing the product promises it never does.
+The `why` strings are ours to edit; `input` and `flagged` are not.

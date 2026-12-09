@@ -70,8 +70,8 @@ verified against its golden vectors — see
 ### Endpoint coverage
 
 Every `/v1` endpoint a server calls is wrapped: scoring, post-call, identity,
-labels, the registration routes (score, read back, step-up, label, screening and
-clearances), sensor verification, flags, accounts, commerce, import, and the
+per-turn ad data (`ads.sendTurns()`), labels, the registration routes (score,
+read back, step-up, label, screening and clearances), sensor verification, flags, accounts, commerce, import, and the
 data and integration status reports. `verifyWebhookSignature()` covers the
 receiving side of webhooks.
 

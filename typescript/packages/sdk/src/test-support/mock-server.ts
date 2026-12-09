@@ -15,7 +15,7 @@ export interface RecordedRequest {
   body: unknown;
 }
 
-export type Reply = { status?: number; body: unknown } | Error;
+export type Reply = { status?: number; body: unknown; headers?: Record<string, string> } | Error;
 export type Route = (req: RecordedRequest) => Reply;
 
 export interface MockServer {
@@ -54,7 +54,10 @@ export async function startMockServer(): Promise<MockServer> {
         req.socket.destroy();
         return;
       }
-      res.writeHead(reply.status ?? 200, { "Content-Type": "application/json" });
+      res.writeHead(reply.status ?? 200, {
+        "Content-Type": "application/json",
+        ...reply.headers,
+      });
       res.end(JSON.stringify(reply.body));
     });
   });

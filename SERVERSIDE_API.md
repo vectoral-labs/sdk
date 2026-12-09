@@ -143,6 +143,8 @@ most importantly **account farms sharing one script**. Add these where you can:
 | `request.prompt_fingerprint` | prompt repetition, known-bad templates |
 | `request.prompt_fingerprint.band_keys` | **account farms sharing one script** |
 | `account.context.plan_type`, `has_payment_method` | account risk |
+| `account.context` trial, card and hint fields (below) | free-trial abuse, card reuse across accounts |
+| `request.ad.eligible`, or per-turn ad counts (below) | ad-shortfall: accounts that suppress or dodge ads |
 | `model` on the post-call event | reseller model mix |
 
 `session_signals` has three states: omitting the block skips session signals
@@ -157,6 +159,38 @@ skipping it leaves cross-account reuse undetectable, so send it.
 Do **not** implement `request.prompt_text` on your own judgement: it sends actual
 prompt content to Vectoral and unlocks nothing the fingerprint does not. The
 fingerprint is the privacy-preserving equivalent.
+
+**Trial, card and risk-hint fields.** `account.context` (inline on `/v1/score`,
+or stored with `POST /v1/accounts/{id}/context` and `POST /v1/identity`, which
+takes `event_type: "trial_started"` or `"payment_method_added"` with a
+`context`) also takes `trial_started_at`, `trial_credit_remaining` (US dollars),
+`card_on_file`, `card_funding` (`credit`, `debit`, `prepaid`, `unknown`),
+`card_country`, `customer_scoped_payment_identifier` (`{ provider, value }` or
+`{ provider, value_sha256 }`: your processor's card fingerprint),
+`issuer_payment_account_reference` (**sending it opts you in to cross-customer
+card comparison**) and `customer_risk_hints` (up to 8 of `{ type, level,
+observed_at?, note? }`; `[]` withdraws them all). Every field is optional and
+one you don't send means "unknown", never "no".
+
+**We never accept card numbers.** A value that looks like one (13 to 19 digits
+starting 2 to 6 that pass the Luhn check, with single spaces or hyphens between
+digit groups) is refused: dropped, with a `possible_card_number` warning, on
+`/v1/score`, and a `400` on `/v1/accounts/{id}/context` and `/v1/identity`. Check
+before you send, so a card number typed into a note never leaves your process;
+the TypeScript SDK does it for you.
+
+**Ad data.** Send `request.ad: { "eligible": true }` on `/v1/score` and the four
+`ad_eligible`, `ad_requested`, `ad_filled`, `ad_shown` booleans on post-call. An
+omitted one means unknown, never `false`. If one conversation turn spans many
+requests, send counts per turn instead, with
+`POST /v1/events/ad-turns`: `{ "turns": [{ "account_id", "turn_id",
+"started_at"?, "eligible": 0 to 10, "requested"?, "filled"?, "shown"? }] }`, 1 to
+500 turns per request. Counts nest (`shown` ≤ `filled` ≤ `requested` ≤ `eligible`),
+an omitted one means unknown, and the last turn received for an
+`(account_id, turn_id)` wins. A `202` is `{ "ok": true, "accepted": n }`. One
+invalid turn is a `400` for the whole batch with `{ "error", "index", "field" }`
+and nothing queued; a `503` with `Retry-After` means the queue had no room for
+any of it, and resending the whole batch is safe.
 
 **If you cannot send raw client IPs,** send `ip_hash` instead — a one-way token
 you compute with your own key — alongside `asn` and `ip_country` for coarse

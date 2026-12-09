@@ -9,6 +9,7 @@ import { Sensor } from "./resources/sensor.js";
 import { Flags } from "./resources/flags.js";
 import { Accounts } from "./resources/accounts.js";
 import { Data, Imports } from "./resources/data.js";
+import { Ads } from "./resources/ads.js";
 
 const DEFAULT_BASE_URL = "https://api.vectoral.cloud";
 const DEFAULT_TIMEOUT_MS = 5000;
@@ -75,6 +76,8 @@ const env = (name: string): string | undefined => {
 export class Vectoral {
   readonly registrations: Registrations;
   readonly inference: Inference;
+  /** `POST /v1/events/ad-turns`: per-turn ad counts. */
+  readonly ads: Ads;
   readonly identity: Identity;
   readonly labels: Labels;
   /** `POST /v1/sensor/verify`: check a browser sensor token. */
@@ -148,6 +151,7 @@ export class Vectoral {
       onError: opts.onError,
       onWarning,
     });
+    this.ads = new Ads(transport);
     this.identity = new Identity(transport);
     this.labels = new Labels(transport);
     this.sensor = new Sensor(transport);

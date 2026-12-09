@@ -1,0 +1,248 @@
+// POST /v1/events/ad-turns — per-turn ad counts, for products where one turn
+// spans many model requests and more than one ad can be asked for in it.
+//
+// The server stays the authority. This rejects a bad batch before it leaves
+// the process, with the same rules and the same all-or-nothing outcome, and
+// never echoes a rejected value.
+
+import type { Transport } from "../http.js";
+import { assertAck } from "../http.js";
+import { wireRequest, looksLikeCardNumber } from "../cardguard.js";
+
+/** One turn's ad opportunities, counted under your own rules. */
+export interface AdTurn {
+  /** The same account id as `/v1/score`. At most 256 bytes. */
+  account_id: string;
+  /**
+   * Opaque, unique per account: 1 to 128 bytes of visible ASCII (0x21 to
+   * 0x7E). Never a card number. Sending a turn again with the same id replaces
+   * its counts, the last one received winning.
+   */
+  turn_id: string;
+  /**
+   * When the turn started (RFC 3339). Fixes the turn's UTC day on first
+   * receipt; no later than now + 5 minutes and no earlier than now - 7 days.
+   * Omitted: the day the server first receives the turn.
+   */
+  started_at?: string;
+  /**
+   * Ad opportunities the turn had under your own rules, 0 to 10. Send 0 for a
+   * headless, ad-free or capped turn.
+   */
+  eligible: number;
+  /** Opportunities you asked the ad network for, 0 to `eligible`. Omitted: unknown. */
+  requested?: number;
+  /** Requests the network filled, 0 to `requested`. Needs `requested`. Omitted: unknown. */
+  filled?: number;
+  /** Fills that rendered, 0 to `filled`. Needs `filled`. Omitted: unknown. */
+  shown?: number;
+}
+
+/** Response from POST /v1/events/ad-turns, a `202`. */
+export interface AdTurnsResponse {
+  /** Always `true` on a `202`, like the other event endpoints. */
+  ok: boolean;
+  /** Turns queued: the whole batch. Queued, not yet folded into the account's counts. */
+  accepted: number;
+}
+
+/** Most turns in one request. */
+export const MAX_AD_TURNS_PER_BATCH = 500;
+
+/** Most ad opportunities one turn can have. */
+export const MAX_AD_TURN_ELIGIBLE = 10;
+
+const MAX_ACCOUNT_ID_BYTES = 256;
+const MAX_TURN_ID_BYTES = 128;
+const STARTED_AT_FUTURE_MS = 5 * 60 * 1000;
+const STARTED_AT_PAST_MS = 7 * 24 * 60 * 60 * 1000;
+
+/**
+ * Thrown by `ads.sendTurns()` for a batch the server would reject, before any
+ * request is made. Names the first bad turn and field and says why, in words
+ * of ours; it never carries the rejected value.
+ */
+export class AdTurnValidationError extends Error {
+  /** Index into `turns` of the first invalid item, or -1 for the batch itself. */
+  readonly index: number;
+  /** The invalid field: `turns`, or a member of the turn. */
+  readonly field: string;
+  /** `possible_card_number` for a card-shaped `turn_id`, else `invalid`. */
+  readonly reason: "invalid" | "possible_card_number";
+
+  constructor(index: number, field: string, detail: string, reason: "invalid" | "possible_card_number" = "invalid") {
+    super(index < 0 ? `ad turns: ${field}: ${detail}` : `ad turns[${index}].${field}: ${detail}`);
+    this.name = "AdTurnValidationError";
+    this.index = index;
+    this.field = field;
+    this.reason = reason;
+  }
+}
+
+const RFC3339 = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/;
+
+/** Epoch milliseconds of an RFC 3339 timestamp, or undefined when it isn't one. */
+function parseRFC3339(s: string): number | undefined {
+  // Go's time.Parse(RFC3339) takes only an upper-case T and Z, so this does too.
+  const t = s;
+  if (!RFC3339.test(t)) return undefined;
+  const ms = Date.parse(t);
+  if (Number.isNaN(ms)) return undefined;
+  // Date.parse rolls an impossible day over (Feb 30 -> Mar 2); the server doesn't.
+  const [y, mo, d] = [Number(t.slice(0, 4)), Number(t.slice(5, 7)), Number(t.slice(8, 10))];
+  const probe = new Date(Date.UTC(y, mo - 1, d));
+  if (probe.getUTCFullYear() !== y || probe.getUTCMonth() !== mo - 1 || probe.getUTCDate() !== d) return undefined;
+  if (Number(t.slice(11, 13)) > 23 || Number(t.slice(14, 16)) > 59 || Number(t.slice(17, 19)) > 59) return undefined;
+  return ms;
+}
+
+const isRecord = (v: unknown): v is Record<string, unknown> =>
+  typeof v === "object" && v !== null && !Array.isArray(v);
+
+const utf8Bytes = (s: string): number => new TextEncoder().encode(s).length;
+
+/** A count field: an integer in [0, max]. */
+function checkCount(i: number, field: string, v: unknown, max: number, maxName: string): number {
+  if (typeof v !== "number" || !Number.isInteger(v)) {
+    throw new AdTurnValidationError(i, field, "must be an integer");
+  }
+  if (v < 0 || v > max) {
+    throw new AdTurnValidationError(i, field, `must be between 0 and ${maxName}`);
+  }
+  return v;
+}
+
+/**
+ * Validates a batch the way the server does and returns the body to send:
+ * known members only, in the documented order. Throws `AdTurnValidationError`
+ * for the first bad item. `now` is injectable for tests.
+ */
+export function validateAdTurns(turns: unknown, now: number = Date.now()): { turns: AdTurn[] } {
+  if (!Array.isArray(turns)) {
+    throw new AdTurnValidationError(-1, "turns", "must be an array");
+  }
+  if (turns.length < 1 || turns.length > MAX_AD_TURNS_PER_BATCH) {
+    throw new AdTurnValidationError(-1, "turns", `must hold 1 to ${MAX_AD_TURNS_PER_BATCH} items`);
+  }
+  const out: AdTurn[] = [];
+  turns.forEach((raw, i) => {
+    if (!isRecord(raw)) throw new AdTurnValidationError(i, "turn", "must be an object");
+
+    const accountId = raw["account_id"];
+    if (typeof accountId !== "string" || accountId === "") {
+      throw new AdTurnValidationError(i, "account_id", "is required");
+    }
+    if (utf8Bytes(accountId) > MAX_ACCOUNT_ID_BYTES) {
+      throw new AdTurnValidationError(i, "account_id", `is over ${MAX_ACCOUNT_ID_BYTES} bytes`);
+    }
+
+    const turnId = raw["turn_id"];
+    if (typeof turnId !== "string" || turnId === "") {
+      throw new AdTurnValidationError(i, "turn_id", "is required");
+    }
+    // Visible ASCII only, so bytes and characters are the same count.
+    if (turnId.length > MAX_TURN_ID_BYTES || !/^[\x21-\x7e]+$/.test(turnId)) {
+      throw new AdTurnValidationError(i, "turn_id", `must be 1 to ${MAX_TURN_ID_BYTES} bytes of visible ASCII`);
+    }
+    if (looksLikeCardNumber(turnId)) {
+      throw new AdTurnValidationError(i, "turn_id", "looks like a card number; Vectoral never accepts them", "possible_card_number");
+    }
+
+    const rebuilt: AdTurn = { account_id: accountId, turn_id: turnId } as AdTurn;
+
+    const startedAt = raw["started_at"];
+    if (startedAt !== undefined) {
+      const ms = typeof startedAt === "string" ? parseRFC3339(startedAt) : undefined;
+      if (ms === undefined) {
+        throw new AdTurnValidationError(i, "started_at", "must be an RFC 3339 timestamp");
+      }
+      if (ms > now + STARTED_AT_FUTURE_MS) {
+        throw new AdTurnValidationError(i, "started_at", "is more than 5 minutes in the future");
+      }
+      if (ms < now - STARTED_AT_PAST_MS) {
+        throw new AdTurnValidationError(i, "started_at", "is more than 7 days in the past");
+      }
+      rebuilt.started_at = startedAt as string;
+    }
+
+    if (raw["eligible"] === undefined) throw new AdTurnValidationError(i, "eligible", "is required");
+    const eligible = checkCount(i, "eligible", raw["eligible"], MAX_AD_TURN_ELIGIBLE, String(MAX_AD_TURN_ELIGIBLE));
+    rebuilt.eligible = eligible;
+
+    const requested = raw["requested"];
+    const filled = raw["filled"];
+    const shown = raw["shown"];
+    if (filled !== undefined && requested === undefined) {
+      throw new AdTurnValidationError(i, "filled", "needs requested");
+    }
+    if (shown !== undefined && filled === undefined) {
+      throw new AdTurnValidationError(i, "shown", "needs filled");
+    }
+    let r: number | undefined;
+    let f: number | undefined;
+    if (requested !== undefined) {
+      r = checkCount(i, "requested", requested, eligible, "eligible");
+      rebuilt.requested = r;
+    }
+    if (filled !== undefined) {
+      f = checkCount(i, "filled", filled, r!, "requested");
+      rebuilt.filled = f;
+    }
+    if (shown !== undefined) {
+      rebuilt.shown = checkCount(i, "shown", shown, f!, "filled");
+    }
+    out.push(rebuilt);
+  });
+  return { turns: out };
+}
+
+export interface AdsOptions {
+  /** Clock for the `started_at` window. Tests only. */
+  now?: () => number;
+}
+
+export class Ads {
+  constructor(
+    private readonly transport: Transport,
+    private readonly opts: AdsOptions = {},
+  ) {}
+
+  /**
+   * Send ad counts for up to 500 turns in one call. The unit is the ad
+   * opportunity, under your own rules (your daily cap included), not the turn
+   * and not the request. Use this instead of `request.ad.eligible` and the
+   * four `ad_*` fields on `inference.postCall()` when one turn can ask for
+   * more than one ad; both feed the same ad-shortfall signal. You opt in by
+   * sending: an account that never sends a turn is scored exactly as before.
+   *
+   * **An omitted count means unknown, never zero.** Send `requested` as soon
+   * as you know it, and `filled` and `shown` when they settle: a turn whose
+   * `shown` is not yet known is sent without it, then sent again once it is.
+   *
+   * `(account_id, turn_id)` is the key and the last turn received wins, so
+   * resending a whole batch is always safe, and this call is retried on a
+   * transient failure (see `retries`), a `503 queue_full` included: the server
+   * queued none of the batch, and the SDK waits for its `Retry-After` first.
+   * Once retries run out the `VectoralError` carries `retryAfterMs`.
+   *
+   * Validation is all-or-nothing, on both sides. An invalid batch makes no
+   * request and throws `AdTurnValidationError` naming the first bad turn and
+   * field; the server's own `400` carries the same `index` and `field` in its
+   * body (`error.responseBody`). A `turn_id` that looks like a card number is
+   * refused either way. Never fails open: a turn you silently drop is ad data
+   * you never notice missing.
+   *
+   * @throws AdTurnValidationError before any request, for a batch the server would refuse
+   * @throws VectoralError for a non-2xx response or a transport failure
+   */
+  async sendTurns(turns: AdTurn[]): Promise<AdTurnsResponse> {
+    const body = validateAdTurns(wireRequest(turns), (this.opts.now ?? Date.now)());
+    return this.transport
+      .post<AdTurnsResponse>("/v1/events/ad-turns", body, {
+        // The server keeps the last count received for a turn, so a resend
+        // can't double-count: no idempotency key needed.
+        idempotent: true,
+      })
+      .then(assertAck);
+  }
+}

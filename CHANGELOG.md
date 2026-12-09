@@ -54,6 +54,26 @@ share a version.
 - Types for the open value sets (`Action`, `ActionReason`, `FlagLevel`,
   `FlagReason`, `SensorDecision` and the rest). Each includes `string`, so a
   value added to the API later type-checks and passes through untouched.
+- Account context: `account.context` (on `inference.score()`, imported score
+  events and `accounts.setContext()`) and `identity.record()`'s new `context`
+  take the trial, card and risk-hint fields: `trial_started_at`,
+  `trial_credit_remaining`, `card_on_file`, `card_funding`, `card_country`,
+  `customer_scoped_payment_identifier`, `issuer_payment_account_reference` and
+  `customer_risk_hints`. `identity.record()` accepts the `trial_started` and
+  `payment_method_added` event types. Omitted fields are omitted from the body.
+- A card-number guard on every path that carries account context. A value that
+  looks like a card number (13 to 19 digits starting 2 to 6 that pass Luhn) is
+  dropped before the request leaves your process, and the result's `warnings`
+  names the field, never the value. `inference.score()`, `identity.record()` and
+  `accounts.setContext()` now return `warnings`. Tested against the same
+  vectors as the server-side check.
+- `request.ad.eligible` on `inference.score()` and the `ad_eligible`,
+  `ad_requested`, `ad_filled` and `ad_shown` fields on `inference.postCall()`.
+- `ads.sendTurns()` for `POST /v1/events/ad-turns`: per-turn ad counts, up to 500
+  turns per call. It validates the batch with the server's rules before sending
+  and throws `AdTurnValidationError` for one the server would refuse. It is
+  retried on a transient failure with no `event_id`, because the last turn
+  received wins.
 
 ### Changed
 

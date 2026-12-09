@@ -3,6 +3,7 @@
 //   vectoral.registrations.score()  screen a signup before the account exists
 //   vectoral.inference.score()      score an inference request before the call
 //   vectoral.inference.postCall()   report what the call actually cost
+//   vectoral.ads.sendTurns()        per-turn ad counts, up to 500 per call
 //   vectoral.identity.record()      signup/login events, and registration links
 //   vectoral.labels.submit()        ground truth, and settling account flags
 //   vectoral.registrations.get()    read a stored signup verdict back
@@ -57,6 +58,17 @@ export type {
   OkResponse,
   AccountBlock,
   AccountContextBlock,
+  PlanType,
+  CardFunding,
+  KnownCardProvider,
+  CustomerScopedPaymentIdentifier,
+  KnownHintType,
+  HintLevel,
+  CustomerRiskHint,
+  ContextWarning,
+  ContextWarningReason,
+  ContextWriteResponse,
+  AdBlock,
   RequestBlock,
   AccountFlagState,
   SessionSignals,
@@ -64,6 +76,9 @@ export type {
   ReasonCode,
   Tier,
 } from "./resources/inference.js";
+
+export { Ads, AdTurnValidationError, MAX_AD_TURNS_PER_BATCH, MAX_AD_TURN_ELIGIBLE } from "./resources/ads.js";
+export type { AdTurn, AdTurnsResponse } from "./resources/ads.js";
 
 export { Identity } from "./resources/identity.js";
 export type { IdentityEvent, IdentityEventType } from "./resources/identity.js";

@@ -75,13 +75,19 @@ await vectoral.registrations.score({ email });
 This is not configurable, and `retries` defaults to 2. Supplying an `event_id`
 is what buys you retries; there is no setting that makes an unsafe retry safe.
 
-Two kinds of call fall outside that rule. Reads (`registrations.get()`,
+Three kinds of call fall outside that rule. Reads (`registrations.get()`,
 `flags.*`, `accounts.list()`/`get()`/`scores()`/`stats()`, `imports.get()`,
 `data.*`) and `sensor.verify()` write nothing, so they are always retried.
 Writes that take no idempotency key (`registrations.reportStepUp()`,
 `registrations.label()`, the screening clearances, `accounts.setContext()`)
-are never retried. And `inference.score()` is never retried at all; see
-[inference scoring](inference-scoring.md).
+are never retried. `inference.score()` is never retried at all; see
+[inference scoring](inference-scoring.md). And `ads.sendTurns()` is always
+retried, with no `event_id`: the server keeps the last count received for an
+`(account_id, turn_id)`, so a resend cannot double-count.
+
+When a failed response carries `Retry-After` (a `503 queue_full` from
+`ads.sendTurns()` does), a retry waits at least that long, up to 10 seconds, and
+the thrown `VectoralError` exposes it as `retryAfterMs`.
 
 ### Choosing an `event_id`
 
