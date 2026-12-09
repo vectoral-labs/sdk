@@ -3,7 +3,7 @@
 
 import type { Transport } from "../http.js";
 import { assertAck } from "../http.js";
-import { guardContext, withWarnings, wireRequest } from "../cardguard.js";
+import { guardRequest, withWarnings } from "../cardguard.js";
 import type { AccountContextBlock, ContextWriteResponse } from "./inference.js";
 
 /**
@@ -67,23 +67,15 @@ export class Identity {
    * other splits your own sybil graph.
    */
   async record(event: IdentityEvent): Promise<ContextWriteResponse> {
-    // Guard what JSON.stringify will send: an event's own `toJSON` must not be
-    // able to swap the scrubbed context back in when the body is serialised.
-    const wired = wireRequest(event);
-    let body = wired;
-    let local: ReturnType<typeof guardContext>["warnings"] = [];
-    if (wired.context !== undefined) {
-      const g = guardContext(wired.context, "context");
-      const { context: _unguarded, ...rest } = wired;
-      body = g.context === undefined ? rest : { ...rest, context: g.context as AccountContextBlock };
-      local = g.warnings;
-    }
+    // The guard works on what JSON.stringify will send: an event's own
+    // `toJSON` must not be able to swap the scrubbed context back in.
+    const guarded = guardRequest("identity", event);
     const res = await this.transport
-      .post<ContextWriteResponse>("/v1/identity", body, {
+      .post<ContextWriteResponse>("/v1/identity", guarded.body, {
         idempotent: event.event_id !== undefined,
       })
       .then(assertAck);
-    return withWarnings(res, local);
+    return withWarnings(res, guarded);
   }
 
   /**

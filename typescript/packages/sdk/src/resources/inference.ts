@@ -5,7 +5,8 @@ import { VectoralError, notifyError } from "../errors.js";
 import { assertAck } from "../http.js";
 import type { ResolvedFingerprintConfig } from "../salt.js";
 import { computeFingerprint, conversationKey } from "../fingerprint/index.js";
-import { guardAccount, withWarnings, wireRequest } from "../cardguard.js";
+import { guardRequest, withWarnings } from "../cardguard.js";
+import type { Guarded } from "../cardguard.js";
 import type {
   ActionReason,
   FlagLevel,
@@ -241,6 +242,7 @@ export type ContextWarningReason =
   | "unknown_card_provider"
   | "invalid_card_provider"
   | "invalid_payment_account_reference"
+  | "invalid_card_identifier"
   | "card_hashing_unavailable"
   | "invalid_timestamp"
   | "out_of_range"
@@ -259,6 +261,12 @@ export type ContextWarningReason =
  * `field` is a path such as `account.context.customer_risk_hints[1].note`
  * (relative to the body on `accounts.setContext()`, and rooted at `context` on
  * `identity.record()`). It never holds a value.
+ *
+ * A hint index is always the hint's position in the list you passed. When the
+ * guard drops a hint, the ones after it reach the server one place earlier, so
+ * the SDK maps the server's indexes back to yours. If it dropped one from a
+ * list over 32 long, it sends only the first 32, which is all the server
+ * reads, and warns `too_many_hints` as the server would have.
  */
 export interface ContextWarning {
   field: string;
@@ -599,10 +607,10 @@ export class Inference {
 
   /** Pre-call risk score. Call before invoking the LLM. */
   async score(req: ScoreRequest): Promise<ScoreResponse> {
-    let local: ContextWarning[] = [];
+    let local: Pick<Guarded<ScoreRequest>, "warnings" | "hintIndex"> = { warnings: [] };
     try {
       const prepared = this.prepareGuarded(req);
-      local = prepared.warnings;
+      local = prepared;
       const body = await this.transport.post<ScoreResponse>(
         "/v1/score",
         prepared.body,
@@ -675,42 +683,26 @@ export class Inference {
 
   /**
    * Prepare a score request for the wire: run the card-number guard over
-   * `account`, then fingerprint. The caller's object is never mutated.
+   * `account`, then fingerprint. The caller's object is never mutated. Returns
+   * the guard's warnings for the caller to report.
    *
    * Also applied to every imported score event (`imports.send()`), so the
    * local-only text never leaves the process by that route either, an
    * imported fingerprint shares the live salt, and a card-shaped value is
-   * dropped from an imported account. An import has no per-event response to
-   * carry `warnings`, so each dropped field goes to `onWarning` instead.
+   * dropped from an imported account.
    *
    * @internal
    */
-  prepare(req: ScoreRequest): ScoreRequest {
-    const { body, warnings } = this.prepareGuarded(req);
-    for (const w of warnings) {
-      this.opts.onWarning?.(
-        `${w.field} was dropped before sending (${w.reason}); Vectoral never accepts card numbers`,
-      );
+  prepareGuarded(req: ScoreRequest): Guarded<ScoreRequest> {
+    // The guard works from the wire form of the whole request, so a `toJSON`
+    // on it cannot replace the guarded body when it is serialised.
+    const guarded = guardRequest("score", req);
+    // A request without `request` is the server's to refuse; it still had its
+    // account guarded.
+    if (guarded.body?.request !== undefined && guarded.body.request !== null) {
+      guarded.body = this.fingerprint(guarded.body);
     }
-    return body;
-  }
-
-  /** `prepare()`, keeping the card guard's warnings for the caller to report. */
-  private prepareGuarded(req: ScoreRequest): {
-    body: ScoreRequest;
-    warnings: ContextWarning[];
-  } {
-    // Work from the wire form of the whole request, so a `toJSON` on it cannot
-    // replace the guarded body when it is serialised.
-    const wired = wireRequest(req);
-    const body = this.fingerprint(wired);
-    if (wired.account === undefined) return { body, warnings: [] };
-    // The guard works on the wire form, so a dropped account must not fall
-    // back to the original.
-    const guarded = guardAccount(wired.account);
-    if (guarded.account !== undefined) body.account = guarded.account;
-    else delete body.account;
-    return { body, warnings: guarded.warnings };
+    return guarded;
   }
 
   /**

@@ -210,9 +210,20 @@ verdict.warnings;
 (`out_of_range`, `invalid_level`, `unknown_card_provider`, and others: an open
 set, so treat an unknown reason as "field ignored"). It is absent when nothing
 was ignored. A hint list the guard emptied is omitted rather than sent as `[]`,
-which would withdraw every stored hint. In an imported score event
-(`imports.send()`) there is no per-event response, so each dropped field goes to
-`onWarning`.
+which would withdraw every stored hint.
+
+A hint's index is always its position in the list you passed. When the guard
+drops a hint, the ones after it reach the server one place earlier, so the SDK
+maps the server's warnings back to your indexes before merging them. The server
+reads only the first 32 hints; once the guard drops one from a longer list, the
+SDK sends only those 32 (less the dropped ones) and warns `too_many_hints`, as
+the server would have.
+
+The same guard runs on `identity.record()`'s `context`, on
+`accounts.setContext()`, and on every event in `imports.send()`: a score
+event's `account` (with or without `request`) and an identity event's
+`context`. An import has no per-event response, so each dropped field goes to
+`onWarning` as `events[i].<payload>.<path>`.
 
 `request.prompt_text_to_fingerprint` is **always stripped from the wire**, with
 or without fingerprinting configured, and your request object is never mutated.
@@ -293,7 +304,11 @@ folded into the account's counts, which normally takes a couple of seconds.
 
 Validation is **all-or-nothing**, on both sides. The SDK checks the batch before
 sending, with the server's rules, and throws `AdTurnValidationError` naming the
-first bad turn without making a request:
+first bad turn without making a request. It names the field the server would: a
+member of the wrong type first, then `account_id`, then the rest in field order
+(`turn_id`, `started_at`, `eligible`, `requested`, `filled`, `shown`), each
+range checked before the next field. `null` counts as omitted, as it does on the
+server:
 
 ```ts
 import { AdTurnValidationError } from "@vectoral-labs/sdk";

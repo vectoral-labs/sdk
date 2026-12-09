@@ -205,3 +205,8 @@ the fingerprint: **on a mismatch, fix the TypeScript, never regenerate the
 vectors from it.** A guard that passes what the server refuses sends a card
 number over the wire, which is the one thing the product promises it never does.
 The `why` strings are ours to edit; `input` and `flagged` are not.
+
+Every request that carries account context goes through `guardRequest()` in
+`cardguard.ts`: score, identity, the context endpoint, and each payload of an
+import event. A new path that sends context calls it too, and gets a test in
+`cardguard.paths.test.ts`, which runs every flagged vector through every path.

@@ -157,7 +157,7 @@ export class Vectoral {
     this.sensor = new Sensor(transport);
     this.flags = new Flags(transport);
     this.accounts = new Accounts(transport);
-    this.imports = new Imports(transport, (req) => this.inference.prepare(req));
+    this.imports = new Imports(transport, (req) => this.inference.prepareGuarded(req), onWarning);
     this.data = new Data(transport);
   }
 }

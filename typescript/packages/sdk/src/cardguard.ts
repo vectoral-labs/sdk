@@ -16,6 +16,10 @@ import type {
 } from "./resources/inference.js";
 
 const POSSIBLE_CARD_NUMBER = "possible_card_number";
+const TOO_MANY_HINTS = "too_many_hints";
+
+/** How many `customer_risk_hints` elements the server reads; it ignores the rest. */
+const HINTS_EXAMINED = 32;
 
 /** Digit groups joined by a single space or dash. */
 const DIGIT_RUN = /\d+(?:[ -]\d+)*/g;
@@ -210,16 +214,22 @@ const digitsOnly = (v: unknown): boolean =>
  * sent as it was; anything else (a type violation from plain JS) is scanned as
  * a value, never spread into an object.
  */
-function scrubContext(ctx: unknown, path: string, out: ContextWarning[]): unknown {
+function scrubContext(
+  ctx: unknown,
+  path: string,
+  out: ContextWarning[],
+  hintIndex: { index?: number[] },
+): unknown {
   if (ctx === null) return ctx;
   if (!isRecord(ctx)) return scrub(ctx, path, out);
-  return scrubRecordContext(ctx as AccountContextBlock, path, out);
+  return scrubRecordContext(ctx as AccountContextBlock, path, out, hintIndex);
 }
 
 function scrubRecordContext(
   ctx: AccountContextBlock,
   path: string,
   out: ContextWarning[],
+  hintIndex: { index?: number[] },
 ): AccountContextBlock {
   const result: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(ctx)) {
@@ -241,14 +251,31 @@ function scrubRecordContext(
         break;
       case "customer_risk_hints":
         if (Array.isArray(value)) {
-          const hints: unknown[] = [];
+          let hints: unknown[] = [];
+          // The caller's index of each hint sent, for mapping the server's
+          // warnings back once a dropped hint has shifted the rest down.
+          let index: number[] = [];
           value.forEach((h, i) => {
             const hp = `${p}[${i}]`;
             const s = isRecord(h)
               ? scrubObject(h as CustomerRiskHint & Record<string, unknown>, hp, ["type", "level"], out)
               : scrub(h, hp, out);
-            if (s !== undefined) hints.push(s);
+            if (s !== undefined) {
+              hints.push(s);
+              index.push(i);
+            }
           });
+          if (hints.length < value.length) {
+            // The server reads only the first 32 elements. Past a dropped
+            // hint it would read one the caller placed beyond them, so send
+            // only what it would have read, and warn as it would have.
+            if (value.length > HINTS_EXAMINED) {
+              hints = hints.filter((_, k) => index[k]! < HINTS_EXAMINED);
+              index = index.filter((i) => i < HINTS_EXAMINED);
+              out.push({ field: p, reason: TOO_MANY_HINTS });
+            }
+            hintIndex.index = index;
+          }
           // `[]` withdraws every stored hint, so a list we emptied ourselves
           // must be omitted, not sent as `[]`.
           kept = hints.length > 0 || value.length === 0 ? hints : undefined;
@@ -264,63 +291,161 @@ function scrubRecordContext(
   return result as AccountContextBlock;
 }
 
+/**
+ * Where hints the server saw sit in the caller's list, once the guard dropped
+ * one. `prefix` is how the server's warnings spell the context's path.
+ */
+export interface HintIndex {
+  prefix: string;
+  index: number[];
+}
+
+/** A body ready to send, with the guard's warnings. */
+export interface Guarded<T> {
+  body: T;
+  warnings: ContextWarning[];
+  /** Set when a dropped hint shifted the ones after it. */
+  hintIndex?: HintIndex;
+}
+
+/**
+ * The requests that carry account context, by where it sits: `account` on a
+ * score request, `context` on an identity event, the whole body on the context
+ * endpoint. The same three shapes arrive through `/v1/import`.
+ */
+export type GuardScope = "score" | "identity" | "context";
+
+/** The server's warning prefix for each scope. */
+const SERVER_PREFIX: Record<GuardScope, string> = {
+  score: "account.context.",
+  identity: "context.",
+  context: "",
+};
+
+/**
+ * The one card-number guard every outgoing request with account context goes
+ * through. Works on the wire form, so what it checks is what is sent; returns
+ * a copy with suspected fields removed, plus a warning per removal, and never
+ * mutates the input.
+ */
+export function guardRequest<T>(scope: GuardScope, req: T): Guarded<T> {
+  const warnings: ContextWarning[] = [];
+  const hints: { index?: number[] } = {};
+  const w = wireRequest(req) as unknown;
+  let body: unknown;
+  if (scope === "context") {
+    body = scrubContext(w, "", warnings, hints);
+  } else if (!isRecord(w)) {
+    // Not a request at all (plain JS): scan it as a value.
+    body = scrub(w, "", warnings);
+  } else {
+    // The server decodes keys case-insensitively, so `Account` is the account.
+    const member = scope === "score" ? "account" : "context";
+    for (const key of Object.keys(w)) {
+      if (key.toLowerCase() !== member) continue;
+      const v =
+        scope === "score"
+          ? guardAccountWire(w[key], key, warnings, hints)
+          : scrubContext(w[key], key, warnings, hints);
+      if (v === undefined) delete w[key];
+      else w[key] = v;
+    }
+    body = w;
+  }
+  const out: Guarded<T> = { body: body as T, warnings };
+  if (hints.index) out.hintIndex = { prefix: SERVER_PREFIX[scope], index: hints.index };
+  return out;
+}
+
+function guardAccountWire(
+  w: unknown,
+  path: string,
+  warnings: ContextWarning[],
+  hints: { index?: number[] },
+): unknown {
+  if (!isRecord(w)) {
+    // A toJSON that returns a non-object: scan it as a value.
+    return scrub(w, path, warnings);
+  }
+  // The server decodes keys case-insensitively, so `Context` is the context.
+  for (const key of Object.keys(w)) {
+    const name = key.toLowerCase();
+    if (dropFlaggedKey(key, path, warnings)) {
+      delete w[key];
+      continue;
+    }
+    // Every member is scanned: `first_seen` and anything the type does not
+    // name get the generic walk, so a card number cannot ride in beside `context`.
+    const p = joinPath(path, key);
+    const v = name === "context" ? scrubContext(w[key], p, warnings, hints) : scrub(w[key], p, warnings);
+    if (v === undefined) delete w[key];
+    else w[key] = v;
+  }
+  return w;
+}
+
 export interface GuardedAccount {
   account: AccountBlock | undefined;
   warnings: ContextWarning[];
 }
 
-/**
- * Returns a copy of `account` with suspected fields removed, plus a warning per
- * removal. Never mutates the input.
- */
+/** `guardRequest()` for a lone `account` block. */
 export function guardAccount(account: AccountBlock | undefined): GuardedAccount {
   if (!account) return { account, warnings: [] };
   const warnings: ContextWarning[] = [];
-  const w = wireRequest(account) as unknown;
-  if (!isRecord(w)) {
-    // A toJSON that returns a non-object: scan it as a value.
-    const v = scrub(w, "account", warnings);
-    return { account: v as AccountBlock | undefined, warnings };
-  }
-  const copy = w as AccountBlock;
-  const bag = copy as Record<string, unknown>;
-  // The server decodes keys case-insensitively, so `Context` is the context.
-  for (const key of Object.keys(bag)) {
-    const name = key.toLowerCase();
-    const path = joinPath("account", key);
-    if (dropFlaggedKey(key, "account", warnings)) {
-      delete bag[key];
-      continue;
-    }
-    // Every member is scanned: `first_seen` and anything the type does not
-    // name get the generic walk, so a card number cannot ride in beside `context`.
-    const v =
-      name === "context"
-        ? scrubContext(bag[key], path, warnings)
-        : scrub(bag[key], path, warnings);
-    if (v === undefined) delete bag[key];
-    else bag[key] = v;
-  }
-  return { account: copy, warnings };
+  const w = guardAccountWire(wireRequest(account), "account", warnings, {});
+  return { account: w as AccountBlock | undefined, warnings };
 }
 
-/** Guard for the bare `context` body of identify()/setAccountContext(). */
+/** `guardRequest()` for a bare context, with its warnings rooted at `path`. */
 export function guardContext(
   context: AccountContextBlock,
   path: string,
 ): { context: unknown; warnings: ContextWarning[] } {
   const warnings: ContextWarning[] = [];
-  return { context: scrubContext(wireRequest(context), path, warnings), warnings };
+  return { context: scrubContext(wireRequest(context), path, warnings, {}), warnings };
+}
+
+/** A guard warning as a sentence for `onWarning`. Never holds a value. */
+export function describeWarning(w: ContextWarning, at = ""): string {
+  return w.reason === TOO_MANY_HINTS
+    ? `${at}${w.field} beyond the first ${HINTS_EXAMINED} were not sent (${w.reason}); the server reads no more`
+    : `${at}${w.field} was dropped before sending (${w.reason}); Vectoral never accepts card numbers`;
 }
 
 /**
- * Puts the SDK's own warnings ahead of the server's. `warnings` stays absent
- * when there are none, so a response from an older server is returned as is.
+ * Rewrites the hint index in each server warning to the caller's own, so
+ * `customer_risk_hints[1]` means the same hint in both lists.
+ */
+function remapHints(warnings: ContextWarning[], h: HintIndex): ContextWarning[] {
+  const head = `${h.prefix}customer_risk_hints[`;
+  return warnings.map((w) => {
+    if (typeof w?.field !== "string" || !w.field.startsWith(head)) return w;
+    const close = w.field.indexOf("]", head.length);
+    const at = h.index[Number(w.field.slice(head.length, close))];
+    if (close < 0 || at === undefined) return w;
+    return { ...w, field: `${head}${at}${w.field.slice(close)}` };
+  });
+}
+
+/**
+ * Puts the SDK's own warnings ahead of the server's, with the server's hint
+ * indexes mapped back to the caller's list and any warning the SDK already
+ * gave left out. `warnings` stays absent when there are none, so a response
+ * from an older server is returned as is.
  */
 export function withWarnings<T extends { warnings?: ContextWarning[] }>(
   res: T,
-  local: ContextWarning[],
+  guard: { warnings: ContextWarning[]; hintIndex?: HintIndex },
 ): T {
-  if (local.length === 0) return res;
-  return { ...res, warnings: [...local, ...(res.warnings ?? [])] };
+  const local = guard.warnings;
+  if (local.length === 0 && !guard.hintIndex) return res;
+  let server = res.warnings ?? [];
+  if (guard.hintIndex && Array.isArray(server)) server = remapHints(server, guard.hintIndex);
+  if (local.length === 0) return res.warnings ? { ...res, warnings: server } : res;
+  const seen = new Set(local.map((w) => `${w.field}\u0000${w.reason}`));
+  const rest = Array.isArray(server)
+    ? server.filter((w) => !seen.has(`${w?.field}\u0000${w?.reason}`))
+    : [];
+  return { ...res, warnings: [...local, ...rest] };
 }

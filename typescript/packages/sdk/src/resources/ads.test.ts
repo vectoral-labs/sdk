@@ -228,7 +228,9 @@ describe("validateAdTurns", () => {
     expect(reject([])).toMatchObject({ index: -1, field: "turns" });
     expect(reject(Array.from({ length: 501 }, () => turn()))).toMatchObject({ index: -1, field: "turns" });
     expect(reject("nope")).toMatchObject({ index: -1, field: "turns" });
-    expect(reject([null])).toMatchObject({ index: 0, field: "turn" });
+    expect(reject([[]])).toMatchObject({ index: 0, field: "turn" });
+    // The server decodes a null turn as one with no members.
+    expect(reject([null])).toMatchObject({ index: 0, field: "account_id" });
   });
 
   it("names the first bad index and field", () => {
@@ -287,7 +289,34 @@ describe("validateAdTurns", () => {
     expect(reject([turn({ shown: 3 })])).toMatchObject({ field: "shown" });
     expect(reject([turn({ requested: -1 })])).toMatchObject({ field: "requested" });
     expect(reject([{ ...turn(), shown: 0.5 }])).toMatchObject({ field: "shown" });
-    expect(reject([{ ...turn(), requested: null }])).toMatchObject({ field: "requested" });
+  });
+
+  it("treats null as omitted, as the server does", () => {
+    const out = validateAdTurns([{ ...turn(), started_at: null, requested: 1, filled: null, shown: null }], NOW);
+    expect(out.turns[0]).toEqual({ account_id: "acct_123", turn_id: "conv_9f2:14", eligible: 3, requested: 1 });
+    expect(reject([{ ...turn(), eligible: null }])).toMatchObject({ field: "eligible", message: expect.stringContaining("is required") });
+    expect(reject([{ ...turn(), requested: null }])).toMatchObject({ field: "filled", message: expect.stringContaining("needs requested") });
+    expect(reject([{ ...turn(), account_id: null }])).toMatchObject({ field: "account_id" });
+    expect(reject([{ ...turn(), turn_id: null }])).toMatchObject({ field: "turn_id" });
+  });
+
+  it("reports the field the server reports first", () => {
+    // Range before "needs": requested is out of range before shown lacks filled.
+    expect(reject([turn({ eligible: 1, requested: 5, filled: undefined, shown: 1 })])).toMatchObject({ field: "requested" });
+    expect(reject([turn({ requested: 2, filled: 3, shown: undefined })])).toMatchObject({ field: "filled" });
+    // A wrong type anywhere in the turn comes before every other rule.
+    expect(reject([{ ...turn({ account_id: "", eligible: 20 }), shown: "1" }])).toMatchObject({ field: "shown", message: expect.stringContaining("integer") });
+    expect(reject([{ ...turn(), eligible: 1e21 }])).toMatchObject({ field: "eligible", message: expect.stringContaining("integer") });
+    // The first wrong type in the turn's own key order.
+    expect(reject([{ account_id: "a", turn_id: "t", shown: "x", eligible: "y" }])).toMatchObject({ field: "shown" });
+    expect(reject([{ account_id: "a", turn_id: "t", eligible: "y", shown: "x" }])).toMatchObject({ field: "eligible" });
+    // Keys match case-insensitively, as Go decodes them.
+    expect(validateAdTurns([{ Account_ID: "a", TURN_ID: "t", Eligible: 2, requested: 1 }], NOW).turns[0]).toEqual({
+      account_id: "a",
+      turn_id: "t",
+      eligible: 2,
+      requested: 1,
+    });
   });
 
   it("rejects filled without requested and shown without filled", () => {

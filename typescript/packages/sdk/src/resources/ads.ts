@@ -101,11 +101,51 @@ const isRecord = (v: unknown): v is Record<string, unknown> =>
 
 const utf8Bytes = (s: string): number => new TextEncoder().encode(s).length;
 
-/** A count field: an integer in [0, max]. */
-function checkCount(i: number, field: string, v: unknown, max: number, maxName: string): number {
-  if (typeof v !== "number" || !Number.isInteger(v)) {
-    throw new AdTurnValidationError(i, field, "must be an integer");
+/** The turn's members, in the server's field order. */
+const TURN_FIELDS = ["account_id", "turn_id", "started_at", "eligible", "requested", "filled", "shown"] as const;
+type TurnField = (typeof TURN_FIELDS)[number];
+const COUNT_FIELDS: ReadonlySet<TurnField> = new Set(["eligible", "requested", "filled", "shown"]);
+
+/** A JSON number Go decodes into an `int`: an integer that fits in 64 bits. */
+const isInt = (v: unknown): v is number =>
+  typeof v === "number" && Number.isInteger(v) && v >= -(2 ** 63) && v < 2 ** 63;
+
+/**
+ * Decodes one turn as Go's encoding/json decodes it into the server's struct:
+ * keys match case-insensitively, `null` leaves a member absent, unknown keys
+ * are ignored, and a member of the wrong type is reported, the first in the
+ * object's own order, before any other rule is checked.
+ */
+function decodeTurn(i: number, raw: unknown): Partial<Record<TurnField, unknown>> {
+  // `null` decodes into the struct as no members at all.
+  if (raw === null) return {};
+  if (!isRecord(raw)) throw new AdTurnValidationError(i, "turn", "must be an object");
+  const item: Partial<Record<TurnField, unknown>> = {};
+  let wrong: TurnField | undefined;
+  for (const [key, v] of Object.entries(raw)) {
+    // Go folds U+017F (long s) to "s" when matching keys; toLowerCase doesn't.
+    const name = TURN_FIELDS.find((f) => f === key.replace(/\u017f/g, "s").toLowerCase());
+    // An undefined member is one JSON leaves out.
+    if (name === undefined || v === undefined) continue;
+    if (v === null) {
+      // A string member keeps what it had; a pointer member becomes absent.
+      if (name !== "account_id" && name !== "turn_id") delete item[name];
+      continue;
+    }
+    if (COUNT_FIELDS.has(name) ? !isInt(v) : typeof v !== "string") {
+      wrong ??= name;
+      continue;
+    }
+    item[name] = v;
   }
+  if (wrong !== undefined) {
+    throw new AdTurnValidationError(i, wrong, COUNT_FIELDS.has(wrong) ? "must be an integer" : "must be a string");
+  }
+  return item;
+}
+
+/** A count field: in [0, max]. */
+function checkRange(i: number, field: string, v: number, max: number, maxName: string): number {
   if (v < 0 || v > max) {
     throw new AdTurnValidationError(i, field, `must be between 0 and ${maxName}`);
   }
@@ -115,7 +155,10 @@ function checkCount(i: number, field: string, v: unknown, max: number, maxName: 
 /**
  * Validates a batch the way the server does and returns the body to send:
  * known members only, in the documented order. Throws `AdTurnValidationError`
- * for the first bad item. `now` is injectable for tests.
+ * for the first bad item and, within it, the field the server would name: a
+ * member of the wrong type first, then `account_id`, then the rest in field
+ * order. `null` counts as omitted, as on the server. `now` is injectable for
+ * tests.
  */
 export function validateAdTurns(turns: unknown, now: number = Date.now()): { turns: AdTurn[] } {
   if (!Array.isArray(turns)) {
@@ -126,22 +169,17 @@ export function validateAdTurns(turns: unknown, now: number = Date.now()): { tur
   }
   const out: AdTurn[] = [];
   turns.forEach((raw, i) => {
-    if (!isRecord(raw)) throw new AdTurnValidationError(i, "turn", "must be an object");
+    const t = decodeTurn(i, raw);
 
-    const accountId = raw["account_id"];
-    if (typeof accountId !== "string" || accountId === "") {
-      throw new AdTurnValidationError(i, "account_id", "is required");
-    }
+    const accountId = (t.account_id as string | undefined) ?? "";
+    if (accountId === "") throw new AdTurnValidationError(i, "account_id", "is required");
     if (utf8Bytes(accountId) > MAX_ACCOUNT_ID_BYTES) {
       throw new AdTurnValidationError(i, "account_id", `is over ${MAX_ACCOUNT_ID_BYTES} bytes`);
     }
 
-    const turnId = raw["turn_id"];
-    if (typeof turnId !== "string" || turnId === "") {
-      throw new AdTurnValidationError(i, "turn_id", "is required");
-    }
-    // Visible ASCII only, so bytes and characters are the same count.
-    if (turnId.length > MAX_TURN_ID_BYTES || !/^[\x21-\x7e]+$/.test(turnId)) {
+    const turnId = (t.turn_id as string | undefined) ?? "";
+    if (turnId === "") throw new AdTurnValidationError(i, "turn_id", "is required");
+    if (utf8Bytes(turnId) > MAX_TURN_ID_BYTES || !/^[\x21-\x7e]+$/.test(turnId)) {
       throw new AdTurnValidationError(i, "turn_id", `must be 1 to ${MAX_TURN_ID_BYTES} bytes of visible ASCII`);
     }
     if (looksLikeCardNumber(turnId)) {
@@ -150,9 +188,9 @@ export function validateAdTurns(turns: unknown, now: number = Date.now()): { tur
 
     const rebuilt: AdTurn = { account_id: accountId, turn_id: turnId } as AdTurn;
 
-    const startedAt = raw["started_at"];
+    const startedAt = t.started_at as string | undefined;
     if (startedAt !== undefined) {
-      const ms = typeof startedAt === "string" ? parseRFC3339(startedAt) : undefined;
+      const ms = parseRFC3339(startedAt);
       if (ms === undefined) {
         throw new AdTurnValidationError(i, "started_at", "must be an RFC 3339 timestamp");
       }
@@ -162,34 +200,26 @@ export function validateAdTurns(turns: unknown, now: number = Date.now()): { tur
       if (ms < now - STARTED_AT_PAST_MS) {
         throw new AdTurnValidationError(i, "started_at", "is more than 7 days in the past");
       }
-      rebuilt.started_at = startedAt as string;
+      rebuilt.started_at = startedAt;
     }
 
-    if (raw["eligible"] === undefined) throw new AdTurnValidationError(i, "eligible", "is required");
-    const eligible = checkCount(i, "eligible", raw["eligible"], MAX_AD_TURN_ELIGIBLE, String(MAX_AD_TURN_ELIGIBLE));
-    rebuilt.eligible = eligible;
+    const eligible = t.eligible as number | undefined;
+    if (eligible === undefined) throw new AdTurnValidationError(i, "eligible", "is required");
+    rebuilt.eligible = checkRange(i, "eligible", eligible, MAX_AD_TURN_ELIGIBLE, String(MAX_AD_TURN_ELIGIBLE));
 
-    const requested = raw["requested"];
-    const filled = raw["filled"];
-    const shown = raw["shown"];
-    if (filled !== undefined && requested === undefined) {
-      throw new AdTurnValidationError(i, "filled", "needs requested");
-    }
-    if (shown !== undefined && filled === undefined) {
-      throw new AdTurnValidationError(i, "shown", "needs filled");
-    }
-    let r: number | undefined;
-    let f: number | undefined;
+    const requested = t.requested as number | undefined;
+    const filled = t.filled as number | undefined;
+    const shown = t.shown as number | undefined;
     if (requested !== undefined) {
-      r = checkCount(i, "requested", requested, eligible, "eligible");
-      rebuilt.requested = r;
+      rebuilt.requested = checkRange(i, "requested", requested, eligible, "eligible");
     }
     if (filled !== undefined) {
-      f = checkCount(i, "filled", filled, r!, "requested");
-      rebuilt.filled = f;
+      if (requested === undefined) throw new AdTurnValidationError(i, "filled", "needs requested");
+      rebuilt.filled = checkRange(i, "filled", filled, requested, "requested");
     }
     if (shown !== undefined) {
-      rebuilt.shown = checkCount(i, "shown", shown, f!, "filled");
+      if (filled === undefined) throw new AdTurnValidationError(i, "shown", "needs filled");
+      rebuilt.shown = checkRange(i, "shown", shown, filled, "filled");
     }
     out.push(rebuilt);
   });

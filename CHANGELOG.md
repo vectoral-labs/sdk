@@ -65,13 +65,17 @@ share a version.
   looks like a card number (13 to 19 digits starting 2 to 6 that pass Luhn) is
   dropped before the request leaves your process, and the result's `warnings`
   names the field, never the value. `inference.score()`, `identity.record()` and
-  `accounts.setContext()` now return `warnings`. Tested against the same
+  `accounts.setContext()` now return `warnings`. `imports.send()` guards every
+  imported score event's `account` and identity event's `context`, and reports
+  each drop through `onWarning`. A hint index in `warnings` is always the
+  hint's position in your list, the server's included. Tested against the same
   vectors as the server-side check.
 - `request.ad.eligible` on `inference.score()` and the `ad_eligible`,
   `ad_requested`, `ad_filled` and `ad_shown` fields on `inference.postCall()`.
 - `ads.sendTurns()` for `POST /v1/events/ad-turns`: per-turn ad counts, up to 500
   turns per call. It validates the batch with the server's rules before sending
-  and throws `AdTurnValidationError` for one the server would refuse. It is
+  and throws `AdTurnValidationError` for one the server would refuse, naming the
+  same field the server would, with `null` treated as omitted. It is
   retried only with `{ retryOnBusy: true }`, because the last turn received wins
   and a retry could overwrite a newer count. A `503 queue_full` throws a
   `VectoralError` with `retryAfterMs`.

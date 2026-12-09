@@ -3,7 +3,7 @@
 
 import type { Transport } from "../http.js";
 import { assertAck, seg } from "../http.js";
-import { guardContext, withWarnings } from "../cardguard.js";
+import { guardRequest, withWarnings } from "../cardguard.js";
 import type {
   AccountContextBlock,
   ContextWriteResponse,
@@ -236,13 +236,13 @@ export class Accounts {
     accountId: string,
     context: AccountContextBlock,
   ): Promise<ContextWriteResponse> {
-    const g = guardContext(context, "");
+    const g = guardRequest("context", context);
     const res = await this.transport
-      .post<ContextWriteResponse>(`/v1/accounts/${seg(accountId)}/context`, g.context ?? {}, {
+      .post<ContextWriteResponse>(`/v1/accounts/${seg(accountId)}/context`, g.body ?? {}, {
         idempotent: false,
       })
       .then(assertAck);
-    return withWarnings(res, g.warnings);
+    return withWarnings(res, g);
   }
 
   /**
