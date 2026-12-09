@@ -222,7 +222,7 @@ export class Imports {
     const prepared = events.map((e: unknown, i) => this.prepareEvent(e, i));
     const body = { ...c, events: prepared } as unknown as ImportBatch;
     return this.transport.post<ImportResult>("/v1/import", body, {
-      idempotent: prepared.every((e) => typeof e.event_id === "string" && e.event_id !== ""),
+      idempotent: prepared.every((e) => typeof e?.event_id === "string" && e.event_id !== ""),
       timeoutMs: Math.max(opts.timeoutMs ?? 0, IMPORT_TIMEOUT_FLOOR_MS),
     });
   }

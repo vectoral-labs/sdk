@@ -228,6 +228,13 @@ describe("the card guard on every path, against the server's vectors", () => {
     expect(warnings).toEqual([expect.stringContaining("events[0].score.account.context.trust_label")]);
   });
 
+  it("imports.send() sends a batch holding a null event, for the server to reject per event", async () => {
+    server.on("POST /v1/import", { body: { accepted: 1 } });
+    const ok = { type: "post_call", event_id: "e1", event_time: "2026-12-01T00:00:00Z", post_call: { account_id: "u1" } };
+    await v.imports.send({ events: [ok, null] } as never);
+    expect(server.requests[0]!.body).toEqual({ events: [ok, null] });
+  });
+
   it("imports.send() refuses a batch without 1 to 1,000 events, before any request", async () => {
     for (const batch of [
       { Events: "nope" },
