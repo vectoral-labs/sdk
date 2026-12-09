@@ -16,7 +16,7 @@ const vectoral = new Vectoral({ apiKey: process.env.VECTORAL_API_KEY });
 | `customerId` | — | `X-Customer-ID` header auth, for self-host. Mutually exclusive with `apiKey` |
 | `baseUrl` | `VECTORAL_BASE_URL`, then the hosted `https://api.vectoral.cloud` | Trailing slashes stripped. Set it to your deployment's endpoint when that is not the hosted default |
 | `timeoutMs` | `5000` | Per request |
-| `retries` | `2` | **Writes: only applied to calls carrying an `event_id`.** Reads are always retried; `inference.score()` never is |
+| `retries` | `2` | **Writes: only applied to calls carrying an `event_id`.** Reads are always retried; `inference.score()` never is; `ads.sendTurns()` only with `retryOnBusy` |
 | `failOpen` | `true` | Scoring calls degrade instead of throwing |
 | `fetch` | global `fetch` | Any `(url, init) => Promise<Response>` |
 | `headers` | `{}` | Merged into every request |
