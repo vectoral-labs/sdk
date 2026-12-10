@@ -4,7 +4,14 @@
 
 import { hex64, utf8, bytesToBase64 } from "./encoding.js";
 import { xxh64 } from "./xxhash64.js";
-import { normalizeTokens, MIN_TOKENS } from "./normalize.js";
+import {
+  normalizeTokens,
+  normalizedString,
+  MAX_NORMALIZED_BYTES,
+  MIN_TOKENS,
+  MIN_UNITS,
+} from "./normalize.js";
+import { segmentCJK } from "./cjk.js";
 import {
   saltSeed,
   GLOBAL_SEED,
@@ -24,13 +31,30 @@ export interface FingerprintOptions {
 }
 
 export interface ComputedFingerprint {
-  /** True when the prompt is under the 8-token floor; no other field is set. */
+  /**
+   * True when the prompt has too little text to fingerprint; no other field is
+   * set. The floor is 8 whitespace-separated words, or for text containing CJK
+   * the equivalent: about 12 Chinese or Korean characters (24 kana).
+   */
   tooShort: boolean;
   simhash?: string; // 16 hex digits
   exactHash?: string; // 16 hex digits
   minhashB64?: string; // base64 of 128 bytes
   bandKeys?: string[]; // 16 decimal signed int64 strings
   simhashGlobal?: string; // 16 hex digits
+}
+
+/**
+ * The token stream a fingerprint of text is built from, or null when there is
+ * too little text. Text with 8 or more whitespace tokens keeps those tokens.
+ * Otherwise every CJK code point becomes a token of its own, and the stream is
+ * used if it holds at least MIN_UNITS, which text without CJK never does.
+ */
+export function fingerprintTokens(text: string): string[] | null {
+  const tokens = normalizeTokens(text, true);
+  if (tokens.length >= MIN_TOKENS) return tokens;
+  const segmented = segmentCJK(normalizedString(text, true), MAX_NORMALIZED_BYTES);
+  return segmented.units >= MIN_UNITS ? segmented.tokens : null;
 }
 
 /** Run the full normative pipeline over text with the tenant salt. */
@@ -40,8 +64,8 @@ export function computeFingerprint(
   opts: FingerprintOptions,
 ): ComputedFingerprint {
   const seed = saltSeed(salt);
-  const tokens = normalizeTokens(text, true);
-  if (tokens.length < MIN_TOKENS) return { tooShort: true };
+  const tokens = fingerprintTokens(text);
+  if (tokens === null) return { tooShort: true };
   const hashes = shingleSet(tokens, seed);
   const fp: ComputedFingerprint = {
     tooShort: false,

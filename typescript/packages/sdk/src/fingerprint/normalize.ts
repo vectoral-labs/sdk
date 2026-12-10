@@ -4,8 +4,13 @@
 
 /** Cap on fingerprint input: UTF-8 bytes of the space-joined token stream. */
 export const MAX_NORMALIZED_BYTES = 32 * 1024;
-/** Token floor below which no fingerprint is produced. */
+/** Token floor of the primary gate. */
 export const MIN_TOKENS = 8;
+/**
+ * Floor for text under MIN_TOKENS that contains CJK, which is often written
+ * without spaces: 8 English words, counted in thirds of a word (see cjk.ts).
+ */
+export const MIN_UNITS = 24;
 
 // Unicode White_Space property, pinned explicitly. JS \s is NOT conformant:
 // it matches U+FEFF (BOM, not White_Space) and misses U+0085 (NEL).
@@ -17,14 +22,23 @@ const WHITESPACE_RE =
 const bucket = (run: string): string =>
   run.length === 1 ? "0" : run.length <= 3 ? "00" : "000";
 
+/** The pipeline up to the split: NFKC → full lowercase → digit bucketing. */
+export function normalizedString(text: string, collapseDigits: boolean): string {
+  const s = text.normalize("NFKC").toLowerCase();
+  return collapseDigits ? s.replace(/[0-9]+/g, bucket) : s;
+}
+
+/** Split a normalized string on White_Space, without the byte cap. */
+export function splitTokens(s: string): string[] {
+  return s.split(WHITESPACE_RE).filter((t) => t.length > 0);
+}
+
 /**
  * Run the normative pipeline. collapseDigits=false is used only for the
  * exact-form hash.
  */
 export function normalizeTokens(text: string, collapseDigits: boolean): string[] {
-  let s = text.normalize("NFKC").toLowerCase();
-  if (collapseDigits) s = s.replace(/[0-9]+/g, bucket);
-  const tokens = s.split(WHITESPACE_RE).filter((t) => t.length > 0);
+  const tokens = splitTokens(normalizedString(text, collapseDigits));
   return capTokens(tokens, MAX_NORMALIZED_BYTES);
 }
 
