@@ -100,9 +100,16 @@ from `prompt_text`, which is the Deep Mode field.
 | `conversation_key` | messages belonging to the same conversation |
 | `simhash_global` | the same, comparable across customers (opt-in) |
 
-Text under an 8-token floor produces **no fingerprint at all**. There is not
-enough material for a stable digest, and a noisy one is worse than a missing
-one.
+Very short text produces **no fingerprint at all**. There is not enough
+material for a stable digest, and a noisy one is worse than a missing one.
+
+The floor is 8 whitespace-separated words. Chinese and Japanese are written
+without spaces, so text containing Chinese, Japanese or Korean characters that
+has fewer than 8 words is measured by character instead: about 12 Chinese or
+Korean characters, or 24 Japanese kana, count as the same 8 words, and the two
+can be mixed with each other and with spaced words. Anything else attached to
+those characters without a space (a Latin word, digits, punctuation) does not
+count toward the floor.
 
 ### Cross-language correctness
 
