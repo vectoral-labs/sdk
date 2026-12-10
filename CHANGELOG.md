@@ -35,8 +35,9 @@ the project follows [Semantic Versioning](https://semver.org/) — with the usua
 - `@vectoral-labs/sdk`: more Chinese, Japanese and Korean prompts are now
   fingerprinted. Text with fewer than 8 whitespace-separated words that contains
   CJK characters is measured by character: about 12 Chinese or Korean
-  characters, or 24 kana, count as 8 words. Fingerprints of text that already
-  had one are unchanged, as is text without CJK characters.
+  characters, or 24 kana, count as 8 words, up to the 32 KiB input cap.
+  Fingerprints of text that already had one are unchanged, as is text without
+  CJK characters.
 
 ### Fixed
 

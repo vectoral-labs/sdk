@@ -190,20 +190,41 @@ describe("normalization on the CJK path", () => {
 });
 
 describe("the byte cap on the CJK path", () => {
-  // 8,192 three-byte pieces and their joining spaces are 32,767 bytes.
-  const run = "汉字测试".repeat(5000);
+  const han = (unit: string, length: number): string => unit.repeat(length / unit.length);
+  // 10,922 three-byte characters are 32,766 bytes; one more crosses the cap.
+  const longest = "汉".repeat(10_922);
 
-  it("passes a huge unspaced run on its head", () => {
-    expect(normalizeTokens(run, true)).toEqual([]);
-    expect(expectPasses(run)).toEqual([...run.slice(0, 8192)]);
+  it("passes an unspaced run just under the cap, on the head of its pieces", () => {
+    expect(normalizeTokens(longest, false)).toEqual([longest]);
+    // 8,192 three-byte pieces and their joining spaces are 32,767 bytes.
+    expect(expectPasses(longest)).toEqual(Array(8192).fill("汉"));
+    const other = "字".repeat(10_922);
+    expect(computeFingerprint(other, SALT, opts).exactHash).not.toBe(
+      computeFingerprint(longest, SALT, opts).exactHash,
+    );
   });
 
-  it("passes a huge run after a few words", () => {
-    const text = `one two three four five six seven ${run}`;
-    expect(normalizeTokens(text, true)).toHaveLength(7);
-    expect(expectPasses(text).slice(0, 8)).toEqual(
-      ["one", "two", "three", "four", "five", "six", "seven", "汉"],
-    );
+  const overCap: Record<string, string> = {
+    "an unspaced run one character over": `${longest}汉`,
+    "a long unspaced run": han("汉字测试", 12_000),
+    "another long unspaced run": han("天气很好", 12_000),
+    "a prefix and a long unspaced run": `翻译: ${han("汉字测试", 12_000)}`,
+    "a few words and a long unspaced run": `one two three four five six seven ${longest}汉`,
+    // Digit bucketing shrinks this run to "000", but exact_hash keeps it whole.
+    "a few characters and a long digit run": `一二三四五六七八九十百千 ${"1".repeat(40_000)}`,
+  };
+  for (const [name, text] of Object.entries(overCap)) {
+    it(`rejects ${name}`, () => {
+      expect(normalizeTokens(text, false).length).toBeLessThan(
+        splitTokens(normalizedString(text, false)).length,
+      );
+      expectTooShort(text);
+    });
+  }
+
+  it("leaves text the 8-token gate accepts alone when the cap drops its tail", () => {
+    const text = `one two three four five six seven eight ${han("汉字测试", 12_000)}`;
+    expect(expectPasses(text)).toEqual(normalizeTokens(text, true));
   });
 });
 

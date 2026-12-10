@@ -109,7 +109,9 @@ has fewer than 8 words is measured by character instead: about 12 Chinese or
 Korean characters, or 24 Japanese kana, count as the same 8 words, and the two
 can be mixed with each other and with spaced words. Anything else attached to
 those characters without a space (a Latin word, digits, punctuation) does not
-count toward the floor.
+count toward the floor. Measuring by character stops at the 32 KiB input cap
+(about 10,900 Chinese characters): a longer text with fewer than 8 words gets no
+fingerprint.
 
 ### Cross-language correctness
 

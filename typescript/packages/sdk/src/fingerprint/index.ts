@@ -7,6 +7,7 @@ import { xxh64 } from "./xxhash64.js";
 import {
   normalizeTokens,
   normalizedString,
+  capDropsTokens,
   MAX_NORMALIZED_BYTES,
   MIN_TOKENS,
   MIN_UNITS,
@@ -32,9 +33,10 @@ export interface FingerprintOptions {
 
 export interface ComputedFingerprint {
   /**
-   * True when the prompt has too little text to fingerprint; no other field is
-   * set. The floor is 8 whitespace-separated words, or for text containing CJK
-   * the equivalent: about 12 Chinese or Korean characters (24 kana).
+   * True when the prompt gets no fingerprint; no other field is set. The floor
+   * is 8 whitespace-separated words, or for text containing CJK the equivalent:
+   * about 12 Chinese or Korean characters (24 kana). Text under 8 words that is
+   * also over the 32 KiB input cap gets none either.
    */
   tooShort: boolean;
   simhash?: string; // 16 hex digits
@@ -45,14 +47,20 @@ export interface ComputedFingerprint {
 }
 
 /**
- * The token stream a fingerprint of text is built from, or null when there is
- * too little text. Text with 8 or more whitespace tokens keeps those tokens.
- * Otherwise every CJK code point becomes a token of its own, and the stream is
- * used if it holds at least MIN_UNITS, which text without CJK never does.
+ * The token stream a fingerprint of text is built from, or null when it gets
+ * none. Text with 8 or more whitespace tokens keeps those tokens. Otherwise
+ * every CJK code point becomes a token of its own, and the stream is used if it
+ * holds at least MIN_UNITS, which text without CJK never does, and if the byte
+ * cap dropped no whitespace token.
  */
 export function fingerprintTokens(text: string): string[] | null {
   const tokens = normalizeTokens(text, true);
   if (tokens.length >= MIN_TOKENS) return tokens;
+  // exactHash and conversationKey read the capped whitespace tokens, and an
+  // unspaced run over the cap is one token: they would hash only what precedes
+  // it, the same for different texts. The uncollapsed stream exactHash reads is
+  // the longer one, so checking it covers both.
+  if (capDropsTokens(text, false)) return null;
   const segmented = segmentCJK(normalizedString(text, true), MAX_NORMALIZED_BYTES);
   return segmented.units >= MIN_UNITS ? segmented.tokens : null;
 }

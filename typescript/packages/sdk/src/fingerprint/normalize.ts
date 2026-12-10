@@ -42,6 +42,12 @@ export function normalizeTokens(text: string, collapseDigits: boolean): string[]
   return capTokens(tokens, MAX_NORMALIZED_BYTES);
 }
 
+/** True when the byte cap drops any whitespace token of text. */
+export function capDropsTokens(text: string, collapseDigits: boolean): boolean {
+  const tokens = splitTokens(normalizedString(text, collapseDigits));
+  return capTokens(tokens, MAX_NORMALIZED_BYTES).length < tokens.length;
+}
+
 const encoder = new TextEncoder();
 
 // Keep the head of the stream up to maxBytes of UTF-8 counting single
