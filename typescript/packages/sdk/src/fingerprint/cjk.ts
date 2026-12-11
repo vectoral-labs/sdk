@@ -73,12 +73,13 @@ const encoder = new TextEncoder();
  * no CJK is emitted whole and counts as a word. In a token with CJK, each CJK
  * code point is its own piece and each run between them is one piece worth
  * nothing. Emission stops for good at the first piece that would take the
- * space-joined stream past maxBytes of UTF-8; units count emitted pieces only.
+ * space-joined stream past maxBytes of UTF-8, and truncated says that it did;
+ * units count emitted pieces only.
  */
 export function segmentCJK(
   normalized: string,
   maxBytes: number,
-): { tokens: string[]; units: number } {
+): { tokens: string[]; units: number; truncated: boolean } {
   const tokens: string[] = [];
   let units = 0;
   let bytes = 0;
@@ -100,15 +101,17 @@ export function segmentCJK(
       const weight = cjkWeight(cp);
       if (weight > 0) {
         hasCJK = true;
-        if (i > runStart && !emit(token.slice(runStart, i), 0)) return { tokens, units };
-        if (!emit(token.slice(i, next), weight)) return { tokens, units };
+        if (i > runStart && !emit(token.slice(runStart, i), 0)) {
+          return { tokens, units, truncated: true };
+        }
+        if (!emit(token.slice(i, next), weight)) return { tokens, units, truncated: true };
         runStart = next;
       }
       i = next;
     }
     if (runStart < token.length && !emit(token.slice(runStart), hasCJK ? 0 : WORD_UNITS)) {
-      return { tokens, units };
+      return { tokens, units, truncated: true };
     }
   }
-  return { tokens, units };
+  return { tokens, units, truncated: false };
 }

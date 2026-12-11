@@ -328,35 +328,43 @@ describe("normalization on the CJK path", () => {
 
 describe("the byte cap on the CJK path", () => {
   const han = (unit: string, length: number): string => unit.repeat(length / unit.length);
-  // 10,922 three-byte characters are 32,766 bytes; one more crosses the cap.
-  const longest = "汉".repeat(10_922);
+  // n three-byte pieces and their joining spaces take 4n - 1 bytes: 32,767 here.
+  const longest = "汉".repeat(8192);
+  const bytes = (tokens: string[]): number => new TextEncoder().encode(tokens.join(" ")).length;
 
-  it("passes an unspaced run just under the cap, on the head of its pieces", () => {
-    expect(normalizeTokens(longest, false)).toEqual([longest]);
-    // 8,192 three-byte pieces and their joining spaces are 32,767 bytes.
-    expect(expectPasses(longest)).toEqual(Array(8192).fill("汉"));
-    const other = "字".repeat(10_922);
-    expect(computeFingerprint(other, SALT, opts).exactHash).not.toBe(
-      computeFingerprint(longest, SALT, opts).exactHash,
-    );
+  it("passes an unspaced run whose character stream just fits", () => {
+    const tokens = expectPasses(longest);
+    expect(tokens).toEqual(Array(8192).fill("汉"));
+    expect(bytes(tokens)).toBe(MAX_NORMALIZED_BYTES - 1);
+  });
+
+  it("rejects one character more, though the whitespace stream still fits", () => {
+    const text = `${longest}汉`;
+    expect(normalizeTokens(text, false)).toEqual([text]);
+    expect(segmentCJK(text, MAX_NORMALIZED_BYTES).truncated).toBe(true);
+    expect(segmentCJK(longest, MAX_NORMALIZED_BYTES).truncated).toBe(false);
+    expectTooShort(text);
+  });
+
+  it("counts a prefix against the same cap", () => {
+    // "翻 译 : " takes 9 bytes, then each character takes 4 with its space.
+    const text = `翻译: ${"汉".repeat(8189)}`;
+    expect(bytes(expectPasses(text))).toBe(MAX_NORMALIZED_BYTES - 3);
+    expectTooShort(`${text}汉`);
   });
 
   const overCap: Record<string, string> = {
-    "an unspaced run one character over": `${longest}汉`,
+    "an unspaced run just under the cap as a word": "汉".repeat(10_922),
     "a long unspaced run": han("汉字测试", 12_000),
     "another long unspaced run": han("天气很好", 12_000),
     "a prefix and a long unspaced run": `翻译: ${han("汉字测试", 12_000)}`,
-    "a few words and a long unspaced run": `one two three four five six seven ${longest}汉`,
+    "a few words and a run past the cap": `one two three four five six seven ${"汉".repeat(10_923)}`,
+    "a few words and a run only splitting overflows": `one two three ${longest}`,
     // Digit bucketing shrinks this run to "000", but exact_hash keeps it whole.
     "a few characters and a long digit run": `一二三四五六七八九十百千 ${"1".repeat(40_000)}`,
   };
   for (const [name, text] of Object.entries(overCap)) {
-    it(`rejects ${name}`, () => {
-      expect(normalizeTokens(text, false).length).toBeLessThan(
-        splitTokens(normalizedString(text, false)).length,
-      );
-      expectTooShort(text);
-    });
+    it(`rejects ${name}`, () => expectTooShort(text));
   }
 
   it("leaves text the 8-token gate accepts alone when the cap drops its tail", () => {
@@ -477,6 +485,7 @@ describe("properties", () => {
     return {
       tokens: head.map((p) => p.piece),
       units: head.reduce((sum, p) => sum + p.weight, 0),
+      truncated: kept < pieces.length,
     };
   }
 

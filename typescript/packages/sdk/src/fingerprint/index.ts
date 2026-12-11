@@ -35,8 +35,9 @@ export interface ComputedFingerprint {
   /**
    * True when the prompt gets no fingerprint; no other field is set. The floor
    * is 8 whitespace-separated words, or for text containing CJK the equivalent:
-   * about 12 Chinese or Korean characters (24 kana). Text under 8 words that is
-   * also over the 32 KiB input cap gets none either.
+   * about 12 Chinese or Korean characters (24 kana). Text under 8 words gets one
+   * only if all of it fits the 32 KiB input cap, both as words and with every
+   * CJK character split out: about 8,000 unspaced Chinese characters.
    */
   tooShort: boolean;
   simhash?: string; // 16 hex digits
@@ -51,18 +52,21 @@ export interface ComputedFingerprint {
  * none. Text with 8 or more whitespace tokens keeps those tokens. Otherwise
  * every CJK code point becomes a token of its own, and the stream is used if it
  * holds at least MIN_UNITS, which text without CJK never does, and if the byte
- * cap dropped no whitespace token.
+ * cap dropped nothing from the whitespace stream or from this one.
  */
 export function fingerprintTokens(text: string): string[] | null {
   const tokens = normalizeTokens(text, true);
   if (tokens.length >= MIN_TOKENS) return tokens;
+  // Below the floor a fingerprint covers the whole text or is not made.
   // exactHash and conversationKey read the capped whitespace tokens, and an
   // unspaced run over the cap is one token: they would hash only what precedes
   // it, the same for different texts. The uncollapsed stream exactHash reads is
-  // the longer one, so checking it covers both.
+  // the longer of the two, so checking it covers both.
   if (capDropsTokens(text, false)) return null;
   const segmented = segmentCJK(normalizedString(text, true), MAX_NORMALIZED_BYTES);
-  return segmented.units >= MIN_UNITS ? segmented.tokens : null;
+  // Split into characters, the stream gains a space per piece, so it can pass
+  // the cap when the whitespace stream does not.
+  return !segmented.truncated && segmented.units >= MIN_UNITS ? segmented.tokens : null;
 }
 
 /** Run the full normative pipeline over text with the tenant salt. */
