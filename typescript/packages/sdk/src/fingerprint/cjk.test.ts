@@ -8,7 +8,7 @@ import {
   MIN_TOKENS,
   MIN_UNITS,
 } from "./normalize.js";
-import { CJK_RANGES, cjkWeight, isCJK, segmentCJK } from "./cjk.js";
+import { CJK_RANGES, cjkWeight, segmentCJK } from "./cjk.js";
 import { hex64, bytesToBase64 } from "./encoding.js";
 import {
   saltSeed,
@@ -47,37 +47,116 @@ function expectTooShort(text: string): void {
   expect(computeFingerprint(text, SALT, opts)).toEqual({ tooShort: true });
 }
 
-describe("CJK code points", () => {
-  it("has sorted, non-overlapping ranges", () => {
+const cp = (ch: string): number => ch.codePointAt(0)!;
+
+describe("the CJK table", () => {
+  it("has sorted, non-overlapping ranges with units 1 or 2", () => {
     let previous = -1;
-    for (const [lo, hi] of CJK_RANGES) {
+    for (const [lo, hi, weight] of CJK_RANGES) {
       expect(lo).toBeGreaterThan(previous);
       expect(hi).toBeGreaterThanOrEqual(lo);
+      expect([1, 2]).toContain(weight);
       previous = hi;
     }
   });
 
-  it("includes both ends of every range and nothing just outside", () => {
+  // [name, code point, units; 0 means not CJK]
+  const boundaries: Array<[string, number, number]> = [
+    ["before Extension A", 0x33ff, 0],
+    ["first of Extension A", 0x3400, 2],
+    ["last of Extension A", 0x4dbf, 2],
+    ["Yijing hexagram", 0x4dc0, 0],
+    ["first unified ideograph", 0x4e00, 2],
+    ["last unified ideograph", 0x9fff, 2],
+    ["first Yi syllable", 0xa000, 0],
+    ["before the Hangul syllables", 0xabff, 0],
+    ["first Hangul syllable", 0xac00, 2],
+    ["last Hangul syllable", 0xd7a3, 2],
+    ["unassigned after the syllables", 0xd7a4, 0],
+    ["first Jamo Extended-B", 0xd7b0, 1],
+    ["before hiragana", 0x3040, 0],
+    ["first hiragana", 0x3041, 1],
+    ["last hiragana letter before the marks", 0x3096, 1],
+    ["unassigned after it", 0x3097, 0],
+    ["first Jamo", 0x1100, 1],
+    ["last Jamo before the fillers", 0x115e, 1],
+    ["choseong filler", 0x115f, 0],
+    ["jungseong filler", 0x1160, 0],
+    ["first Jamo after the fillers", 0x1161, 1],
+    ["compatibility Hangul filler", 0x3164, 0],
+    ["halfwidth Hangul filler", 0xffa0, 0],
+    ["first Kana Supplement", 0x1b000, 1],
+    ["last of the long kana run", 0x1b122, 1],
+    ["unassigned after it", 0x1b123, 0],
+    ["before plane 2", 0x1ffff, 0],
+    ["first of Extension B", 0x20000, 2],
+    ["last of Extension B", 0x2a6df, 2],
+    ["unassigned after Extension B", 0x2a6e0, 0],
+    ["last of Extension H", 0x323af, 2],
+    ["unassigned after Extension H", 0x323b0, 0],
+    ["unassigned in plane 3", 0x3ffff, 0],
+  ];
+  for (const [name, code, units] of boundaries) {
+    it(`gives U+${code.toString(16).toUpperCase()}, ${name}, ${units} units`, () => {
+      expect(cjkWeight(code)).toBe(units);
+    });
+  }
+
+  it("weighs Han and Hangul syllables 2, kana and lone jamo 1", () => {
+    for (const ch of "汉한가𠀀豈") expect(cjkWeight(cp(ch))).toBe(2);
+    for (const ch of "のアㇰ𛀀ｱᄀㅋﾡ") expect(cjkWeight(cp(ch))).toBe(1);
+  });
+
+  it("leaves other scripts, punctuation, symbols and modifiers out", () => {
+    const out = [
+      ..."aé0,!。、「」【】　ก🚀゠・･", // other scripts and punctuation
+      ..."々〻〇ゝゞヽヾ〱〵ーｰﾞ゙゛", // iteration, length and voicing marks
+      ..."⼀⺀ㄅ㆐㇀〆〼", // radicals, Bopomofo, Kanbun, strokes, Common-script letters
+      String.fromCodePoint(0x1aff0), // Minnan tone letter, a modifier
+    ];
+    for (const ch of out) expect(cjkWeight(cp(ch))).toBe(0);
+  });
+});
+
+// The table is pinned to Unicode 16.0; the running Node has its own version.
+describe("the CJK table against the runtime's Unicode data", () => {
+  const script = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u;
+  const letter = /\p{General_Category=Lo}/u;
+  const unassigned = /\p{General_Category=Cn}/u;
+  const fillers = [0x115f, 0x1160, 0x3164, 0xffa0];
+  // Letters of these scripts that Unicode added to the BMP and plane 2 after
+  // 16.0. A Node with a newer Unicode than 18.0 may need more rows.
+  const addedLater: Array<[number, number]> = [
+    [0x2b73a, 0x2b73f], // 17.0
+    [0x2b81e, 0x2b81e], // 18.0
+    [0x2cea2, 0x2cead], // 17.0
+  ];
+  const hex = (code: number) => code.toString(16);
+
+  it("lists only code points the runtime, where it knows them, calls letters", () => {
+    const wrong: string[] = [];
     for (const [lo, hi] of CJK_RANGES) {
-      expect(isCJK(lo)).toBe(true);
-      expect(isCJK(hi)).toBe(true);
-      const touches = (cp: number) => CJK_RANGES.some(([a, b]) => cp >= a && cp <= b);
-      if (!touches(lo - 1)) expect(isCJK(lo - 1)).toBe(false);
-      if (!touches(hi + 1)) expect(isCJK(hi + 1)).toBe(false);
+      for (let code = lo; code <= hi; code++) {
+        const ch = String.fromCodePoint(code);
+        if (unassigned.test(ch)) continue;
+        if (!script.test(ch) || !letter.test(ch)) wrong.push(hex(code));
+      }
     }
+    expect(wrong).toEqual([]);
   });
 
-  it("leaves Latin, Thai, emoji and CJK punctuation out", () => {
-    for (const ch of "aé0,!。、「」【】　ก🚀゠・･") expect(isCJK(ch.codePointAt(0)!)).toBe(false);
-  });
-
-  it("keeps the Katakana around ゠ and ・, with the prolonged sound mark", () => {
-    for (const ch of "ゟァヺーヿｦ") expect(isCJK(ch.codePointAt(0)!)).toBe(true);
-  });
-
-  it("weighs kana 1 and every other CJK code point 2", () => {
-    for (const ch of "のアㇰ𛀀") expect(cjkWeight(ch.codePointAt(0)!)).toBe(1);
-    for (const ch of "汉한ᄀㅋㄅ々𠀀") expect(cjkWeight(ch.codePointAt(0)!)).toBe(2);
+  it("lists every such letter of the BMP and plane 2", () => {
+    const missing: string[] = [];
+    for (const [first, last] of [[0, 0xffff], [0x20000, 0x2ffff]] as const) {
+      for (let code = first; code <= last; code++) {
+        const ch = String.fromCodePoint(code);
+        if (!script.test(ch) || !letter.test(ch) || cjkWeight(code) > 0) continue;
+        if (fillers.includes(code)) continue;
+        if (addedLater.some(([lo, hi]) => code >= lo && code <= hi)) continue;
+        missing.push(hex(code));
+      }
+    }
+    expect(missing).toEqual([]);
   });
 });
 
@@ -113,10 +192,26 @@ describe("CJK text under the 8-token floor", () => {
     "katakana middle dots": "・".repeat(24),
     "halfwidth middle dots": "･".repeat(24),
     "katakana double hyphens": "゠".repeat(24),
+    "an unassigned code point": String.fromCodePoint(0x3ffff).repeat(12),
+    "jungseong fillers": "\u1160".repeat(24),
+    "choseong fillers": "\u115f".repeat(24),
+    "compatibility Hangul fillers": "\u3164".repeat(24),
+    "halfwidth Hangul fillers": "\uffa0".repeat(24),
+    "vertical kana repeat marks": "〱".repeat(24),
+    "ideographic iteration marks": "々".repeat(24),
+    "prolonged sound marks": "ー".repeat(24),
+    "Minnan tone letters": String.fromCodePoint(0x1aff0).repeat(24),
+    "a radical with no decomposition": "⺀".repeat(24),
   };
   for (const [name, text] of Object.entries(short)) {
     it(`rejects ${name}`, () => expectTooShort(text));
   }
+
+  // The counts above and below are the ones that tell inclusion apart: a filler
+  // counted as a jamo would pass at 24, an unassigned code point as Han at 12.
+  it("rejects 12 fillers too", () => {
+    for (const filler of ["\u115f", "\u1160", "\u3164"]) expectTooShort(filler.repeat(12));
+  });
 
   it("emits one token per CJK code point", () => {
     expect(expectPasses("请帮我写一封邮件给我的老板")).toEqual([..."请帮我写一封邮件给我的老板"]);
@@ -132,6 +227,13 @@ describe("the threshold", () => {
     ["Japanese, 5 Han and 14 kana", "日本語学校ひらがなとカタカナのれんしゅ", 24],
     ["11 Hangul syllables", "가나다라마바사아자차카", 22],
     ["12 Hangul syllables", "가나다라마바사아자차카타", 24],
+    ["23 jamo", "ᄏ".repeat(23), 23],
+    ["24 jamo", "ᄏ".repeat(24), 24],
+    // NFKC folds a compatibility jamo to a conjoining one.
+    ["23 compatibility jamo", "ㅋ".repeat(23), 23],
+    ["24 compatibility jamo", "ㅋ".repeat(24), 24],
+    ["23 supplementary kana", String.fromCodePoint(0x1b000).repeat(23), 23],
+    ["24 supplementary kana", String.fromCodePoint(0x1b000).repeat(24), 24],
     ["6 words and 2 Han", "one two three four five six 你好", 22],
     ["6 words and 3 Han", "one two three four five six 你好吗", 24],
     ["6 words and 1 kana", "one two three four five six の", 19],
@@ -170,10 +272,8 @@ describe("normalization on the CJK path", () => {
     expect(tokens.slice(0, 3)).toEqual(["第", "00", "章"]);
   });
 
-  it("weighs compatibility jamo as Hangul", () => {
-    const tokens = expectPasses("ㅋ".repeat(12));
-    expect(tokens).toEqual(Array(12).fill("ᄏ"));
-    expectTooShort("ㅋ".repeat(11));
+  it("emits each compatibility jamo as a conjoining one", () => {
+    expect(expectPasses("ㅋ".repeat(24))).toEqual(Array(24).fill("ᄏ"));
   });
 
   it("passes repeated laughter on its length, with one distinct shingle", () => {
@@ -203,6 +303,20 @@ describe("normalization on the CJK path", () => {
     const half = full.replace("・", "･");
     expect(fingerprintTokens(half)).toEqual(fingerprintTokens(full));
     expect(computeFingerprint(half, SALT, opts)).toEqual(computeFingerprint(full, SALT, opts));
+  });
+
+  it("counts only the letters of a word with a prolonged sound mark", () => {
+    expect(units("コーヒー")).toBe(2);
+    expect(segmentCJK("コーヒー", MAX_NORMALIZED_BYTES).tokens).toEqual(["コ", "ー", "ヒ", "ー"]);
+  });
+
+  it("gives a modifier between letters no units", () => {
+    expect(units("人々")).toBe(2);
+    for (const mark of ["ー", "々", "ゝ", "〱"]) {
+      const short = `${"あ".repeat(12)}${mark}${"い".repeat(11)}`;
+      expect(units(short)).toBe(23);
+      expectTooShort(short);
+    }
   });
 
   it("maps radicals and compatibility ideographs through NFKC", () => {
@@ -274,10 +388,10 @@ const NON_CJK = [
   "a", "b", "c", "Z", "é", "ß", "İ", "ﬁ", "①", "１", "Ж", "α", "ا", "ก",
   "0", "7", "!", ".", "。", "「", "，", "🚀", "́", "﻿",
 ];
-const CJK = [
-  "汉", "字", "一", "の", "ア", "ｱ", "ㇰ", "가", "ᄀ", "ㅋ", "ㄅ", "々", "𠀀", "𛀀",
-];
-const MIXED = [...CJK, ...CJK, "a", "b", "7", ",", "。", "！", "🚀", ...SPACES];
+const CJK = ["汉", "字", "一", "の", "ア", "ｱ", "ㇰ", "가", "ᄀ", "ㅋ", "ヿ", "𠀀", "𛀀"];
+// Never CJK, though they sit among the code points that are.
+const NEAR_CJK = ["々", "ー", "〱", "ㄅ", "⺀", "\u3164", "\u{3ffff}"];
+const MIXED = [...CJK, ...CJK, ...NEAR_CJK, "a", "b", "7", ",", "。", "！", "🚀", ...SPACES];
 
 describe("properties", () => {
   it("never changes the decision or tokens for text without CJK", () => {
@@ -289,7 +403,7 @@ describe("properties", () => {
       // Now and then a word that crosses the byte cap on its own.
       if (n % 100 === 0) words.splice(r.int(words.length + 1), 0, "x".repeat(40_000));
       const text = words.map((w) => w + r.pick(SPACES)).join("");
-      expect([...normalizedString(text, true)].some((c) => isCJK(c.codePointAt(0)!))).toBe(false);
+      expect([...normalizedString(text, true)].some((c) => cjkWeight(cp(c)) > 0)).toBe(false);
 
       const shipped = normalizeTokens(text, true);
       if (shipped.length >= MIN_TOKENS) {
@@ -334,20 +448,20 @@ describe("properties", () => {
     const pieces: Array<{ piece: string; weight: number }> = [];
     for (const token of normalized.split(/\p{White_Space}+/u).filter((t) => t !== "")) {
       const chars = [...token];
-      if (!chars.some((c) => isCJK(c.codePointAt(0)!))) {
+      if (!chars.some((c) => cjkWeight(cp(c)) > 0)) {
         pieces.push({ piece: token, weight: 3 });
         continue;
       }
       let run = "";
       for (const c of chars) {
-        const cp = c.codePointAt(0)!;
-        if (!isCJK(cp)) {
+        const weight = cjkWeight(cp(c));
+        if (weight === 0) {
           run += c;
           continue;
         }
         if (run) pieces.push({ piece: run, weight: 0 });
         run = "";
-        pieces.push({ piece: c, weight: cjkWeight(cp) });
+        pieces.push({ piece: c, weight });
       }
       if (run) pieces.push({ piece: run, weight: 0 });
     }
