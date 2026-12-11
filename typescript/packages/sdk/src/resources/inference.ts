@@ -445,8 +445,9 @@ export class Inference {
       minHash: true,
       global: cfg.shareGlobal,
     });
-    // Under the 8-token floor there is not enough text for a stable
-    // fingerprint; send nothing rather than something noisy.
+    // Under the minimum length (8 words, or the CJK equivalent) there is not
+    // enough text for a stable fingerprint, and text under 8 words but over the
+    // input cap would be hashed only in part; send nothing in either case.
     if (fp.tooShort) return out;
     const block: PromptFingerprintBlock = {
       v: 1,
