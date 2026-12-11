@@ -24,6 +24,11 @@ export type {
   RegistrationClientBlock,
   RegistrationFormBlock,
   RegistrationFormField,
+  RegistrationAction,
+  RegistrationScreening,
+  ScreeningMatch,
+  ScreeningStatus,
+  DegradedFact,
 } from "./resources/registrations.js";
 
 export { Inference } from "./resources/inference.js";
@@ -39,7 +44,13 @@ export type {
   PromptFingerprintBlock,
   ReasonCode,
   Tier,
+  ScoreAction,
+  AccountFlagState,
+  AccountFlagLevel,
+  AccountFlagSetBy,
 } from "./resources/inference.js";
+
+export type { ActionReason } from "./policy.js";
 
 export { Identity } from "./resources/identity.js";
 export type { IdentityEvent, IdentityEventType } from "./resources/identity.js";
