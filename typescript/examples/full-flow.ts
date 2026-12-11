@@ -125,8 +125,19 @@ console.log(`   tier=${verdict.tier} score=${verdict.score} degraded=${verdict.d
 if (verdict.reasons.length) console.log(`   reasons: ${verdict.reasons.join(", ")}`);
 if (verdict.shadow_mode) console.log("   (warm-up window: tier is pinned to 0)");
 
-// Compare, never switch — the tier scale is open-ended.
-if (verdict.tier >= RegistrationTier.StepUp) console.log("   -> would require payment");
+// With the Action Policy on, enforce on `action`; an unknown value means allow.
+if (verdict.action !== undefined) {
+  console.log(`   action=${verdict.action} (${verdict.action_reason ?? "no reason"})`);
+  if (verdict.policy_action) console.log(`   (shadow: policy would ${verdict.policy_action})`);
+  if (verdict.action === "block") console.log("   -> would reject");
+  else if (verdict.action === "review") console.log("   -> would hold for review");
+  else if (verdict.action === "step_up") console.log("   -> would require payment");
+  else if (verdict.action === "challenge") console.log("   -> would challenge");
+  else console.log("   -> would allow");
+}
+// Without it there is no `action`. Compare, never switch — the tier scale is
+// open-ended.
+else if (verdict.tier >= RegistrationTier.StepUp) console.log("   -> would require payment");
 else if (verdict.tier >= RegistrationTier.Challenge) console.log("   -> would challenge");
 else console.log("   -> would allow");
 

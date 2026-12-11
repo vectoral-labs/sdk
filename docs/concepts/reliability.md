@@ -12,7 +12,7 @@ a **scoring** call returns a clean verdict instead of throwing:
 
 ```ts
 const verdict = await vectoral.registrations.score({ email });
-// network down -> { tier: 0, score: 0, registration_id: null, degraded: true, error }
+// network down -> { tier: 0, score: 0, action: "allow", registration_id: null, degraded: true, error }
 ```
 
 | Call | Fails open? |

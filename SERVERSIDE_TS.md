@@ -21,7 +21,7 @@ npm install @vectoral-labs/sdk
 Wire it up once, at module scope, and reuse the instance:
 
 ```ts
-import { Vectoral, RegistrationTier } from "@vectoral-labs/sdk";
+import { Vectoral } from "@vectoral-labs/sdk";
 
 const vectoral = new Vectoral({
   apiKey: process.env.VECTORAL_API_KEY,
@@ -34,8 +34,18 @@ const verdict = await vectoral.registrations.score({
   event_id: pendingSignup.id, // idempotency; also enables retries
 });
 
-if (verdict.tier >= RegistrationTier.StepUp) return requireStepUp();
+// Enforce on `action`. A value you do not recognise means allow, so match the
+// ones you handle and let everything else through.
+if (verdict.action === "block") return reject();
+if (verdict.action === "review") return holdForReview();
+if (verdict.action === "step_up") return requireStepUp();
+if (verdict.action === "challenge") return showCaptcha();
 ```
+
+`action` is what your Action Policy decided, with thresholds, floors, domain
+rules and sanctions already folded in. It is absent when the Action Policy is
+off for your org; the SDK's fail-open default sets `"allow"`. Without an Action
+Policy, enforce on `tier` instead (`verdict.tier >= RegistrationTier.StepUp`).
 
 `apiKey` falls back to `VECTORAL_API_KEY` and `baseUrl` to `VECTORAL_BASE_URL`,
 so a typical app passes neither. **`baseUrl` is your deployment's endpoint** —

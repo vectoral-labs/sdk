@@ -43,7 +43,7 @@ place that holds the API key and the only place that knows the real client IP.
 ## 2. The screening endpoint
 
 ```ts
-import { Vectoral, RegistrationTier } from "@vectoral-labs/sdk";
+import { Vectoral } from "@vectoral-labs/sdk";
 import { randomUUID } from "node:crypto";
 
 const vectoral = new Vectoral({
@@ -79,23 +79,33 @@ app.post("/api/signup", async (req, res) => {
 
   await db.pendingSignups.update(pending.id, {
     registrationId: verdict.registration_id,
+    action: verdict.action,
+    actionReason: verdict.action_reason,
     tier: verdict.tier,
     score: verdict.score,
     reasons: verdict.reasons,
     degraded: verdict.degraded,       // log it — see below
   });
 
-  if (verdict.tier >= RegistrationTier.StepUp) {
+  // Enforce on `action`. Match the ones you handle; anything else, including
+  // an action added after you wrote this, means allow.
+  if (verdict.action === "block") {
+    return res.status(403).json({ action: "blocked" });
+  }
+  if (verdict.action === "review") {
+    return res.json({ action: "pending_review" });
+  }
+  if (verdict.action === "step_up") {
     return res.json({ action: "step_up" });
   }
-  if (verdict.tier >= RegistrationTier.Challenge) {
+  if (verdict.action === "challenge") {
     return res.json({ action: "captcha" });
   }
 
   const account = await createAccount({ email, password });
   await db.pendingSignups.update(pending.id, { accountId: account.id });
-  // A degraded verdict has `registration_id: null` and `tier: 0`, so it reaches
-  // here having passed both tier checks. There is nothing to link, and the `!`
+  // A degraded verdict has `registration_id: null` and `action: "allow"`, so it
+  // reaches here having passed every check above. There is nothing to link, and the `!`
   // assertion would be a compile-time fiction — guard at runtime instead.
   if (verdict.registration_id) {
     await vectoral.identity.linkRegistration(account.id, verdict.registration_id, {
@@ -180,7 +190,10 @@ Without negatives, nothing learns where the boundary is.
 
 ## 5. Rolling it out safely
 
-Steps 1–3 are safe to deploy immediately: during the warm-up window `tier` is
-pinned to `0`, so the `action` branches never fire. Ship it, watch the logged
-distribution, and only then start enforcing — top tier first. See
+Steps 1–3 are safe to deploy immediately: during the warm-up window `action` is
+`"allow"` (and, without an Action Policy, `tier` is pinned to `0`), so the
+enforcement branches never fire. In shadow mode `policy_action` is what the
+policy would have done, so log it next to `action` and you can see the effect
+of enforcing before you do. Ship it, watch the logged distribution, and only
+then start enforcing — top action first. See
 [registration screening](../../concepts/registration-screening.md#rolling-it-out).

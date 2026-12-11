@@ -87,6 +87,29 @@ The general form of both: correlation compares this signup against your other
 signups that share something with it, so **what you send changes what you get
 back next time**. That is the feature. It just also applies to your test traffic.
 
+## Acting on the action
+
+When the Action Policy is on for your org, the verdict carries an `action`:
+`allow`, `challenge`, `step_up`, `review` or `block`. **Enforce on it.** It is
+where your thresholds, tier floors, domain rules and sanctions outcome are
+combined, so it can say more than the tier does.
+
+```ts
+if (verdict.action === "block") return reject();
+if (verdict.action === "review") return holdForReview();
+if (verdict.action === "step_up") return requireStepUp();
+if (verdict.action === "challenge") return showCaptcha();
+return createAccount();
+```
+
+It is an open set, and **a value you do not recognise means allow**. Match the
+actions you handle and let the rest through; `verdict.action !== "allow"` turns
+every new action into an outage. In shadow mode `action` is `"allow"` and
+`policy_action` is what the policy would have done. `action_reason` says why,
+and `step_up_fails` (`review` or `block`) says what a failed step-up leads to.
+When the Action Policy is off, `action` is absent and you enforce on the tier,
+below.
+
 ## Acting on the tier
 
 | Tier | Meaning | Typical action |

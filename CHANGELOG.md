@@ -10,6 +10,22 @@ the project follows [Semantic Versioning](https://semver.org/) — with the usua
 
 ### Added
 
+- `@vectoral-labs/sdk`: `registrations.score()` now returns the Action Policy
+  fields it used to drop: `action`, `action_reason`, `policy_action`,
+  `step_up_fails` and `screening`, and the server's `degraded` array as
+  `degraded_reasons`. The SDK's own boolean `degraded` is unchanged. Without
+  these a signup flow could not enforce the Action Policy through the SDK.
+  `action` is an open set and an unrecognised value means allow; the fail-open
+  default now carries `action: "allow"` and `screening: { status: "unavailable" }`.
+- `@vectoral-labs/sdk`: `inference.score()` types `action`, `action_reason`,
+  `policy_action` and the `account` flag object (`flag_level`, `flag_reasons`,
+  `flag_id`, `flag_since`, `flag_set_by`). The values were already passed
+  through at runtime but were untyped. The fail-open default now carries
+  `action: "allow"`.
+- `@vectoral-labs/sdk`: exported types `RegistrationAction`, `ScoreAction`,
+  `ActionReason`, `RegistrationScreening`, `ScreeningMatch`, `ScreeningStatus`,
+  `DegradedFact`, `AccountFlagState`, `AccountFlagLevel` and `AccountFlagSetBy`.
+  All are open sets (`| (string & {})`).
 - `@vectoral-labs/browser`: standalone `<script>` build of the device fingerprint
   (`dist/vectoral-fingerprint.js`, also reachable as the `./standalone` export).
   Exposes `window.vectoralFp`, reads `data-site-key` off its own script tag, and
@@ -21,6 +37,8 @@ the project follows [Semantic Versioning](https://semver.org/) — with the usua
 
 ### Changed
 
+- Docs and examples now enforce on `action` (unknown means allow) rather than on
+  `tier`, and keep the `tier` form for orgs without an Action Policy.
 - **Minimum Node is now 20.** It was declared as 18, but the test toolchain
   never ran there: vitest 4 pulls in rolldown, which imports `styleText` from
   `node:util` — added in Node 20.12 and absent from every 18.x. Node 18 reached

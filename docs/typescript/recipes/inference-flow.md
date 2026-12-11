@@ -62,9 +62,20 @@ export async function guardedCompletion(req: Request, prompt: string) {
       (r) => r === "account_blocked" || r.startsWith("spend_cap_exceeded"),
     );
     if (hardControl) throw new AbuseError(verdict.reasons);
-    if (verdict.tier === "high" && !verdict.shadow_mode) {
+    if (verdict.action !== undefined) {
+      // A replay restores the stored `action`; with the Action Policy on, that
+      // is the decision, not the tier.
+      if (verdict.action === "block") throw new AbuseError(verdict.reasons);
+    } else if (verdict.tier === "high" && !verdict.shadow_mode) {
       throw new AbuseError(verdict.reasons);
     }
+  } else if (verdict.action !== undefined) {
+    // The Action Policy is on for your org: enforce on `action`. It already
+    // folds in manual blocks, spend caps, your thresholds and your shadow
+    // setting, so there are no warm-up guards to add. Match what you handle;
+    // an action you do not recognise means allow.
+    if (verdict.action === "block") throw new AbuseError(verdict.reasons);
+    if (verdict.action === "challenge") return askToReverify(res);
   } else {
     // A hard control is not a risk judgement, so it is not subject to the
     // warm-up guard below. Refuse it unconditionally.
@@ -147,6 +158,15 @@ tripped cap — and that decision should not wait on a warm-up window. Folding i
 into the guarded branch is the bug worth avoiding here: during warm-up
 `baseline_ready` is `false`, so a single combined condition would let a blocked
 account straight through.
+
+The `action` branch is for orgs with the Action Policy on. It is the better
+thing to enforce on when you have it: a score-threshold block arrives as
+`action: "block"` with `blocked: false` and a `tier` that may still be `"low"`,
+so neither the `blocked` check nor the `tier` check below sees it. `action` is
+an open set and an unknown value means allow; the SDK's fail-open default sets
+`"allow"`. With account flags on, `verdict.account` carries the account's flag
+state for your own review queue. Without an Action Policy, `action` is
+`undefined` and the `tier` branch below applies.
 
 Three guards on the risk branch, each earning its place:
 
