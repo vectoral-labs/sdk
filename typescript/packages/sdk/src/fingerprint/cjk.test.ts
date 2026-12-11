@@ -68,7 +68,11 @@ describe("CJK code points", () => {
   });
 
   it("leaves Latin, Thai, emoji and CJK punctuation out", () => {
-    for (const ch of "aé0,!。、「」【】　ก🚀") expect(isCJK(ch.codePointAt(0)!)).toBe(false);
+    for (const ch of "aé0,!。、「」【】　ก🚀゠・･") expect(isCJK(ch.codePointAt(0)!)).toBe(false);
+  });
+
+  it("keeps the Katakana around ゠ and ・, with the prolonged sound mark", () => {
+    for (const ch of "ゟァヺーヿｦ") expect(isCJK(ch.codePointAt(0)!)).toBe(true);
   });
 
   it("weighs kana 1 and every other CJK code point 2", () => {
@@ -106,6 +110,9 @@ describe("CJK text under the 8-token floor", () => {
     "ASCII punctuation only": "!!!???...---;;;:::///!!!???...---",
     "fullwidth punctuation only": "。「」！".repeat(20),
     "spaced fullwidth punctuation": "。 「 」 ！ 。 「 」",
+    "katakana middle dots": "・".repeat(24),
+    "halfwidth middle dots": "･".repeat(24),
+    "katakana double hyphens": "゠".repeat(24),
   };
   for (const [name, text] of Object.entries(short)) {
     it(`rejects ${name}`, () => expectTooShort(text));
@@ -180,6 +187,22 @@ describe("normalization on the CJK path", () => {
     const tokens = expectPasses("一二三四五，六七八九十百千！");
     expect(tokens).toContain(",");
     expect(tokens).toContain("!");
+  });
+
+  it("gives a middle dot between kana no weight", () => {
+    const short = `${"あ".repeat(12)}・${"い".repeat(11)}`;
+    expect(units(short)).toBe(23);
+    expectTooShort(short);
+    const text = `${"あ".repeat(12)}・${"い".repeat(12)}`;
+    expect(units(text)).toBe(24);
+    expect(expectPasses(text)[12]).toBe("・");
+  });
+
+  it("treats the halfwidth middle dot like the fullwidth one", () => {
+    const full = `${"あ".repeat(12)}・${"い".repeat(12)}`;
+    const half = full.replace("・", "･");
+    expect(fingerprintTokens(half)).toEqual(fingerprintTokens(full));
+    expect(computeFingerprint(half, SALT, opts)).toEqual(computeFingerprint(full, SALT, opts));
   });
 
   it("maps radicals and compatibility ideographs through NFKC", () => {

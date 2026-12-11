@@ -9,7 +9,8 @@ import { splitTokens } from "./normalize.js";
 
 // Pinned as explicit code point ranges rather than \p{Script=…}, whose tables
 // follow the runtime's Unicode version while the gate must be bit-exact across
-// languages. Inclusive and sorted. CJK punctuation (。「」) is not included.
+// languages. Inclusive and sorted. CJK punctuation is not included: 。「」, and
+// inside the Katakana block ゠ (U+30A0), ・ (U+30FB) and halfwidth ・ (U+FF65).
 export const CJK_RANGES: ReadonlyArray<readonly [number, number]> = [
   [0x1100, 0x11ff], // Hangul Jamo
   [0x2e80, 0x2fdf], // CJK Radicals Supplement, Kangxi Radicals
@@ -17,14 +18,16 @@ export const CJK_RANGES: ReadonlyArray<readonly [number, number]> = [
   [0x3021, 0x3029], // Hangzhou numerals
   [0x3031, 0x3035], // kana repeat marks
   [0x3038, 0x303c], // 〸 〹 〺 〻 〼
-  [0x3040, 0x30ff], // Hiragana, Katakana
+  [0x3040, 0x309f], // Hiragana
+  [0x30a1, 0x30fa], // Katakana letters
+  [0x30fc, 0x30ff], // prolonged sound mark, iteration marks, ヿ
   [0x3100, 0x31ff], // Bopomofo, Hangul Compatibility Jamo, Kanbun, CJK Strokes, Katakana Extensions
   [0x3400, 0x4dbf], // CJK Extension A
   [0x4e00, 0x9fff], // CJK Unified Ideographs
   [0xa960, 0xa97f], // Hangul Jamo Extended-A
   [0xac00, 0xd7ff], // Hangul Syllables, Hangul Jamo Extended-B
   [0xf900, 0xfaff], // CJK Compatibility Ideographs
-  [0xff65, 0xffdc], // halfwidth Katakana and Hangul (NFKC folds these anyway)
+  [0xff66, 0xffdc], // halfwidth Katakana and Hangul (NFKC folds these anyway)
   [0x1b000, 0x1b16f], // Kana Supplement and extensions
   [0x20000, 0x3ffff], // planes 2 and 3: later CJK Extensions
 ];
