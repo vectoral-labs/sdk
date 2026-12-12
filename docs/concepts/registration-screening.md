@@ -99,6 +99,9 @@ if (verdict.action === "block") return reject();
 if (verdict.action === "review") return holdForReview();
 if (verdict.action === "step_up") return requireStepUp();
 if (verdict.action === "challenge") return showCaptcha();
+// The Action Policy is off for your org: there is no `action`, only the tier.
+if (verdict.action === undefined && verdict.tier >= RegistrationTier.StepUp) return requireStepUp();
+if (verdict.action === undefined && verdict.tier >= RegistrationTier.Challenge) return showCaptcha();
 return createAccount();
 ```
 

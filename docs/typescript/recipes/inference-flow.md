@@ -52,30 +52,30 @@ export async function guardedCompletion(req: Request, prompt: string) {
     },
   });
 
-  if (verdict.duplicate) {
-    // A replay drops `blocked` and `baseline_ready`. Both can be rebuilt from
-    // what it does restore: hard controls name themselves in `reasons`, and on
-    // a server response `baseline_ready` is the inverse of `shadow_mode`. Safe
-    // to rely on here specifically, because `duplicate` is only ever true on a
-    // real response — the SDK's fail-open default sets both flags false.
+  if (verdict.action !== undefined) {
+    // The Action Policy is on for your org: enforce on `action`. It already
+    // folds in manual blocks, spend caps, your thresholds and your shadow
+    // setting, so there are no warm-up guards to add. A replay (`duplicate`)
+    // restores the stored `action`, so fresh and replayed verdicts take the
+    // same checks and a retry cannot skip a requirement the original had.
+    // Match what you handle; an action you do not recognise means allow.
+    if (verdict.action === "block") throw new AbuseError(verdict.reasons);
+    if (verdict.action === "challenge") throw new ChallengeRequired(verdict.reasons);
+  } else if (verdict.duplicate) {
+    // No `action`: the Action Policy is off, or this replays a verdict scored
+    // before it was on. A replay drops `blocked` and `baseline_ready`. Both can
+    // be rebuilt from what it does restore: hard controls name themselves in
+    // `reasons`, and on a server response `baseline_ready` is the inverse of
+    // `shadow_mode`. Safe to rely on here specifically, because `duplicate` is
+    // only ever true on a real response — the SDK's fail-open default sets both
+    // flags false.
     const hardControl = verdict.reasons.some(
       (r) => r === "account_blocked" || r.startsWith("spend_cap_exceeded"),
     );
     if (hardControl) throw new AbuseError(verdict.reasons);
-    if (verdict.action !== undefined) {
-      // A replay restores the stored `action`; with the Action Policy on, that
-      // is the decision, not the tier.
-      if (verdict.action === "block") throw new AbuseError(verdict.reasons);
-    } else if (verdict.tier === "high" && !verdict.shadow_mode) {
+    if (verdict.tier === "high" && !verdict.shadow_mode) {
       throw new AbuseError(verdict.reasons);
     }
-  } else if (verdict.action !== undefined) {
-    // The Action Policy is on for your org: enforce on `action`. It already
-    // folds in manual blocks, spend caps, your thresholds and your shadow
-    // setting, so there are no warm-up guards to add. Match what you handle;
-    // an action you do not recognise means allow.
-    if (verdict.action === "block") throw new AbuseError(verdict.reasons);
-    if (verdict.action === "challenge") return askToReverify(res);
   } else {
     // A hard control is not a risk judgement, so it is not subject to the
     // warm-up guard below. Refuse it unconditionally.
@@ -128,6 +128,11 @@ Reporting usage is also the one place worth doing out-of-band if your latency
 budget is tight: it happens after the user already has their answer.
 
 ## Enforcement, carefully
+
+**With the Action Policy on, there is nothing separate to do:** a replay restores
+the stored `action`, so the `action` branch above checks fresh and replayed
+verdicts the same way. The rest of this section is for a verdict with no
+`action`.
 
 **Replays are handled separately, and must be.** If you send an `event_id` and
 your own caller retries, the second response is a replay: `score`, `tier`,

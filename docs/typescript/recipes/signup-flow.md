@@ -31,6 +31,8 @@ form.addEventListener("submit", async (event) => {
   });
 
   const { action } = await res.json();
+  if (action === "blocked") return showSignupRejected();
+  if (action === "pending_review") return showUnderReview();
   if (action === "captcha") return showCaptcha();
   if (action === "step_up") return showPaymentStep();
   window.location.href = "/welcome";
@@ -43,7 +45,8 @@ place that holds the API key and the only place that knows the real client IP.
 ## 2. The screening endpoint
 
 ```ts
-import { Vectoral } from "@vectoral-labs/sdk";
+import { Vectoral, RegistrationTier } from "@vectoral-labs/sdk";
+import type { RegistrationVerdict } from "@vectoral-labs/sdk";
 import { randomUUID } from "node:crypto";
 
 const vectoral = new Vectoral({
@@ -87,18 +90,17 @@ app.post("/api/signup", async (req, res) => {
     degraded: verdict.degraded,       // log it — see below
   });
 
-  // Enforce on `action`. Match the ones you handle; anything else, including
-  // an action added after you wrote this, means allow.
-  if (verdict.action === "block") {
+  const decision = decide(verdict);
+  if (decision === "block") {
     return res.status(403).json({ action: "blocked" });
   }
-  if (verdict.action === "review") {
+  if (decision === "review") {
     return res.json({ action: "pending_review" });
   }
-  if (verdict.action === "step_up") {
+  if (decision === "step_up") {
     return res.json({ action: "step_up" });
   }
-  if (verdict.action === "challenge") {
+  if (decision === "challenge") {
     return res.json({ action: "captcha" });
   }
 
@@ -116,6 +118,23 @@ app.post("/api/signup", async (req, res) => {
 
   res.json({ action: "allow" });
 });
+
+/**
+ * One place that decides. With the Action Policy on, `action` is the decision:
+ * match the ones you handle, and anything else, including an action added after
+ * you wrote this, means allow. With it off, `action` is absent and the tier is
+ * all there is, so this falls back to it rather than letting a `tier: 2` signup
+ * through unchecked.
+ */
+function decide(v: RegistrationVerdict): "allow" | "challenge" | "step_up" | "review" | "block" {
+  if (v.action !== undefined) {
+    const handled = ["block", "review", "step_up", "challenge"] as const;
+    return handled.find((a) => a === v.action) ?? "allow";
+  }
+  if (v.tier >= RegistrationTier.StepUp) return "step_up";
+  if (v.tier >= RegistrationTier.Challenge) return "challenge";
+  return "allow";
+}
 
 /** Never trust client-reported numbers verbatim. */
 function sanitizeClient(client: unknown) {

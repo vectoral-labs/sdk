@@ -54,11 +54,13 @@ if (verdict.action === "block") return reject();
 if (verdict.action === "review") return holdForReview();
 if (verdict.action === "step_up") return requireStepUp();
 if (verdict.action === "challenge") return showCaptcha();
+// The Action Policy is off for your org: there is no `action`, only the tier.
+if (verdict.action === undefined && verdict.tier >= RegistrationTier.StepUp) return requireStepUp();
+if (verdict.action === undefined && verdict.tier >= RegistrationTier.Challenge) return showCaptcha();
 ```
 
-`action` is absent when the Action Policy is off for your org. In that case
-enforce on `tier` instead:
-`verdict.tier >= RegistrationTier.StepUp` / `RegistrationTier.Challenge`.
+`action` is absent when the Action Policy is off for your org; the last two
+lines then enforce on `tier` instead, so a risky signup is not waved through.
 
 **Request** — `email` is the only required field. Also accepts `ip_hash`, `asn`,
 `ip_country`, `declared_country`, `sensor_token`, `phone`, `username`,
