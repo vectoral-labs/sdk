@@ -74,7 +74,7 @@ for what each is worth.
 | `registration_id` | Pass to `identity.linkRegistration()`. `null` when `degraded` |
 | `action` | **What to do.** `"allow"`, `"challenge"`, `"step_up"`, `"review"` or `"block"` — an open set; **an unknown value means allow**. Absent when the Action Policy is off. `"allow"` on a fail-open default |
 | `action_reason` | Why `action` was chosen, e.g. `"score_threshold"`, `"shadow"`, `"sanctions_match"`. Open set; log it, do not branch on it |
-| `policy_action` | Shadow mode only: what the policy would have done while `action` stayed `"allow"` |
+| `policy_action` | Shadow mode only: what the policy would have done had shadow mode not suppressed it. Beside a live sanctions `action` it is the stronger action the rest of the policy reached |
 | `step_up_fails` | `"review"` or `"block"`, when `action` or `policy_action` is `"step_up"`: what a failed step-up leads to |
 | `screening` | Sanctions screening outcome, `{ status: "not_screened" }` unless you opted in. `"unavailable"` never means clear. The fail-open default reports `"unavailable"` |
 | `degraded_reasons` | Facts the server could not fully evidence because one of *its* lookups failed or timed out, e.g. `["email_reputation"]`. Absent when everything resolved. Not the same as `degraded` below |
@@ -82,7 +82,7 @@ for what each is worth.
 | `score` | `[0,1]`. For logging, and for policy layered *on top of* `tier` — **`tier` is not determined by score alone and cannot be recomputed from it** ([why](../concepts/registration-screening.md#score-is-not-the-tier-and-you-cannot-recompute-one-from-the-other)) |
 | `reasons` | Up to three, most significant first. Never `null` — `[]` instead |
 | `duplicate` | True on an idempotent replay |
-| `shadow_mode` | True during warm-up. Without the Action Policy `tier` is pinned to `0`; with it, `tier` is real and `action` is `"allow"` |
+| `shadow_mode` | True during warm-up. Without the Action Policy `tier` is pinned to `0`. With it, `tier` is real and the policy's outcome is suppressed (`action` is `"allow"`, `policy_action` is what it would have done), except that a sanctions outcome stays live and can arrive as `"review"` or `"block"` |
 | `degraded` | **True when this is the SDK's fail-open default, not a real answer.** The SDK's own boolean — the server's `degraded` array is `degraded_reasons` |
 | `error` | The underlying `VectoralError`, when `degraded` |
 
@@ -117,8 +117,10 @@ automated traffic is lifted to at least medium whatever it scored), `reasons`,
 When the Action Policy is on for your org it also returns `action` (`"allow"`
 or `"block"`, with `"challenge"` possible for flagged or watched accounts),
 `action_reason`, and in shadow mode `policy_action`. **Enforce on `action`**: a
-score-threshold block arrives with `blocked: false`. It is an open set, and an
-unknown value means allow. With account flags on, `account` carries
+score-threshold block arrives with `blocked: false`. With auto-block off in your
+Action Policy, the default, a `tier: "high"` call still returns `action:
+"allow"` with `action_reason: "auto_block_off"`; turn auto-block on to have it
+refused. It is an open set, and an unknown value means allow. With account flags on, `account` carries
 `flag_level`, `flag_reasons`, `flag_id`, `flag_since` and `flag_set_by`. The
 fail-open default sets `action: "allow"`.
 

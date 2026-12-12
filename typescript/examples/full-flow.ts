@@ -123,7 +123,13 @@ const verdict = await vectoral.registrations.score({
 });
 console.log(`   tier=${verdict.tier} score=${verdict.score} degraded=${verdict.degraded}`);
 if (verdict.reasons.length) console.log(`   reasons: ${verdict.reasons.join(", ")}`);
-if (verdict.shadow_mode) console.log("   (warm-up window: tier is pinned to 0)");
+if (verdict.shadow_mode) {
+  console.log(
+    verdict.action === undefined
+      ? "   (warm-up window: tier is pinned to 0)"
+      : "   (warm-up window: the policy's outcome is suppressed; tier and score are real)",
+  );
+}
 
 // With the Action Policy on, enforce on `action`; an unknown value means allow.
 if (verdict.action !== undefined) {

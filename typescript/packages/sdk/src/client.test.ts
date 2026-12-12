@@ -220,6 +220,42 @@ describe("registrations.score Action Policy fields", () => {
     expect(out.action).toBe("allow");
     expect(out.tier).toBe(RegistrationTier.Allow);
   });
+
+  it("fails open with screening unavailable, never a status that reads as clear", async () => {
+    const { fetch } = stubFetch([new TypeError("connection refused")]);
+    const v = new Vectoral({ apiKey: "k", fetch });
+    const out = await v.registrations.score({ email: "a@example.com" });
+    expect(out.screening).toEqual({ status: "unavailable" });
+  });
+
+  it("ignores a server degraded value that is not an array", async () => {
+    const { fetch } = stubFetch([json({ ...FLAG_ON, degraded: true })]);
+    const v = new Vectoral({ apiKey: "k", fetch });
+    const out = await v.registrations.score({ email: "a@example.com" });
+    expect(out.degraded).toBe(false);
+    expect("degraded_reasons" in out).toBe(false);
+  });
+
+  it("returns a live sanctions action in shadow mode beside the stronger policy_action", async () => {
+    const { fetch } = stubFetch([
+      json({
+        ...FLAG_ON,
+        tier: 2,
+        shadow_mode: true,
+        action: "review",
+        action_reason: "sanctions_match",
+        policy_action: "block",
+      }),
+    ]);
+    const v = new Vectoral({ apiKey: "k", fetch });
+    const out = await v.registrations.score({ email: "a@example.com" });
+    expect(out).toMatchObject({
+      shadow_mode: true,
+      action: "review",
+      action_reason: "sanctions_match",
+      policy_action: "block",
+    });
+  });
 });
 
 describe("retry policy", () => {
@@ -392,7 +428,7 @@ describe("inference.score", () => {
       flag_set_by: "rule",
     };
     const { fetch } = stubFetch([
-      json({ ...SCORE_OK, action: "challenge", action_reason: "account_flag", account }),
+      json({ ...SCORE_OK, action: "challenge", action_reason: "account_flagged", account }),
     ]);
     const v = new Vectoral({ apiKey: "k", fetch });
     const out = await v.inference.score({ account_id: "u1", request: {} });

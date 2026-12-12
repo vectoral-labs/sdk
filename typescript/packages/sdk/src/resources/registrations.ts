@@ -103,12 +103,17 @@ export const RegistrationTier = {
  * if (verdict.action === "step_up") return requireStepUp();
  * if (verdict.action === "review") return holdForReview();
  * if (verdict.action === "challenge") return showCaptcha();
- * // anything else, including undefined: allow
+ * // any other action you do not handle: allow
  * ```
  *
  * Never `if (verdict.action !== "allow") reject()`: that turns every new
- * action into an outage. Absent unless the Action Policy is on for your org;
- * the SDK's own fail-open default sets `"allow"`.
+ * action into an outage.
+ *
+ * `action` is absent unless the Action Policy is on for your org. **When it is
+ * absent there is no action to read, and the tier is what you enforce on**
+ * (`RegistrationTier.Challenge` is a captcha, `RegistrationTier.StepUp` a
+ * step-up), so "unknown means allow" applies to an unrecognised action, never
+ * to a missing one. The SDK's own fail-open default sets `"allow"`.
  */
 export type RegistrationAction =
   | "allow"
@@ -180,8 +185,11 @@ export interface RegistrationVerdict {
   duplicate?: boolean;
   /**
    * True during the warm-up window. Without the Action Policy this pins `tier`
-   * to 0; with it, `tier`, `score` and `reasons` are unmasked and `action` is
-   * `"allow"` with `policy_action` holding what the policy would have done.
+   * to 0. With it, `tier`, `score` and `reasons` are the real values, and the
+   * policy's own outcome is suppressed: `action` is `"allow"` and
+   * `policy_action` holds what the policy would have done. A sanctions outcome
+   * is the exception and stays live, so a signup can come back in shadow mode
+   * with `action: "review"` or `"block"`.
    */
   shadow_mode?: boolean;
   /**
@@ -194,15 +202,18 @@ export interface RegistrationVerdict {
   /** Why `action` was chosen. Log it; do not branch on it. */
   action_reason?: ActionReason;
   /**
-   * Shadow mode only: what the policy would have done, while `action` stayed
-   * `"allow"`. Same values as `action`. Use it to see the effect of turning
-   * enforcement on before you do.
+   * Shadow mode only: what the policy would have done had shadow mode not
+   * suppressed it. Same values as `action`. Usually `action` is `"allow"`
+   * beside it; when a sanctions outcome is live, `action` is that outcome and
+   * `policy_action` is the stronger one the rest of the policy reached. Use it
+   * to see the effect of turning enforcement on before you do.
    */
   policy_action?: RegistrationAction;
   /**
    * Present when `action` or `policy_action` is `"step_up"`: what happens to a
-   * signup that fails the step-up you run, `"review"` or `"block"`. Report the
-   * result to the API; this is not an instruction to refuse now.
+   * signup that fails the step-up you run, `"review"` or `"block"`. This is not
+   * an instruction to refuse now. The SDK has no method for reporting the
+   * step-up result; do that with the step-up endpoint of the HTTP API.
    */
   step_up_fails?: "review" | "block" | (string & {});
   /** Sanctions screening outcome. */

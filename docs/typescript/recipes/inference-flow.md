@@ -59,6 +59,11 @@ export async function guardedCompletion(req: Request, prompt: string) {
     // restores the stored `action`, so fresh and replayed verdicts take the
     // same checks and a retry cannot skip a requirement the original had.
     // Match what you handle; an action you do not recognise means allow.
+    //
+    // `action` is your own policy's decision, so this branch follows it even
+    // where it is more lenient than `tier`: with auto-block off (the default) a
+    // `tier: "high"` call arrives as `action: "allow"`,
+    // `action_reason: "auto_block_off"`, and is served.
     if (verdict.action === "block") throw new AbuseError(verdict.reasons);
     if (verdict.action === "challenge") throw new ChallengeRequired(verdict.reasons);
   } else if (verdict.duplicate) {
@@ -167,7 +172,17 @@ account straight through.
 The `action` branch is for orgs with the Action Policy on. It is the better
 thing to enforce on when you have it: a score-threshold block arrives as
 `action: "block"` with `blocked: false` and a `tier` that may still be `"low"`,
-so neither the `blocked` check nor the `tier` check below sees it. `action` is
+so neither the `blocked` check nor the `tier` check below sees it.
+
+**Read this before you switch to it.** With the Action Policy on and auto-block
+off, which is the default, a `tier: "high"` call comes back as `action: "allow"`
+with `action_reason: "auto_block_off"`, and this branch serves it, where the
+`tier` branch below would have refused it. That is your policy working as
+configured, not a bug. Turn auto-block on in your Action Policy and set a block
+threshold to have a high-risk call refused as `action: "block"`; watching for
+`auto_block_off` in your logs shows you how many calls that would have caught.
+This recipe deliberately does not override `action` with `tier`: the Action
+Policy is where you decide what to refuse. `action` is
 an open set and an unknown value means allow; the SDK's fail-open default sets
 `"allow"`. With account flags on, `verdict.account` carries the account's flag
 state for your own review queue. Without an Action Policy, `action` is

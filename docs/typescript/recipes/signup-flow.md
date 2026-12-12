@@ -209,10 +209,15 @@ Without negatives, nothing learns where the boundary is.
 
 ## 5. Rolling it out safely
 
-Steps 1–3 are safe to deploy immediately: during the warm-up window `action` is
-`"allow"` (and, without an Action Policy, `tier` is pinned to `0`), so the
-enforcement branches never fire. In shadow mode `policy_action` is what the
-policy would have done, so log it next to `action` and you can see the effect
-of enforcing before you do. Ship it, watch the logged distribution, and only
+Steps 1–3 are safe to deploy immediately: during the warm-up window the policy's
+own outcome is suppressed, so `action` is `"allow"` (and, without an Action
+Policy, `tier` is pinned to `0`) and the enforcement branches stay quiet. **One
+exception: a sanctions outcome stays live in shadow mode.** If you opted into
+sanctions screening, a match comes back as `action: "review"` (or `"block"`)
+even now, and the branches above will act on it, which is what you want. In
+shadow mode `policy_action` is what the policy would have done, so log it next
+to `action` and you can see the effect of enforcing before you do; beside a
+live sanctions outcome it is the stronger action the rest of the policy
+reached. Ship it, watch the logged distribution, and only
 then start enforcing — top action first. See
 [registration screening](../../concepts/registration-screening.md#rolling-it-out).

@@ -19,4 +19,6 @@ export type ActionReason =
   | "domain_rule"
   | "sanctions_embargo"
   | "sanctions_match"
+  | "account_flagged"
+  | "account_watch"
   | (string & {});
