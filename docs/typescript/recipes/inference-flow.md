@@ -52,12 +52,28 @@ export async function guardedCompletion(req: Request, prompt: string) {
     },
   });
 
-  if (verdict.duplicate) {
-    // A replay drops `blocked` and `baseline_ready`. Both can be rebuilt from
-    // what it does restore: hard controls name themselves in `reasons`, and on
-    // a server response `baseline_ready` is the inverse of `shadow_mode`. Safe
-    // to rely on here specifically, because `duplicate` is only ever true on a
-    // real response — the SDK's fail-open default sets both flags false.
+  if (verdict.action !== undefined) {
+    // The Action Policy is on for your org: enforce on `action`. It already
+    // folds in manual blocks, spend caps, your thresholds and your shadow
+    // setting, so there are no warm-up guards to add. A replay (`duplicate`)
+    // restores the stored `action`, so fresh and replayed verdicts take the
+    // same checks and a retry cannot skip a requirement the original had.
+    // Match what you handle; an action you do not recognise means allow.
+    //
+    // `action` is your own policy's decision, so this branch follows it even
+    // where it is more lenient than `tier`: with auto-block off (the default) a
+    // `tier: "high"` call arrives as `action: "allow"`,
+    // `action_reason: "auto_block_off"`, and is served.
+    if (verdict.action === "block") throw new AbuseError(verdict.reasons);
+    if (verdict.action === "challenge") throw new ChallengeRequired(verdict.reasons);
+  } else if (verdict.duplicate) {
+    // No `action`: the Action Policy is off, or this replays a verdict scored
+    // before it was on. A replay drops `blocked` and `baseline_ready`. Both can
+    // be rebuilt from what it does restore: hard controls name themselves in
+    // `reasons`, and on a server response `baseline_ready` is the inverse of
+    // `shadow_mode`. Safe to rely on here specifically, because `duplicate` is
+    // only ever true on a real response — the SDK's fail-open default sets both
+    // flags false.
     const hardControl = verdict.reasons.some(
       (r) => r === "account_blocked" || r.startsWith("spend_cap_exceeded"),
     );
@@ -118,6 +134,11 @@ budget is tight: it happens after the user already has their answer.
 
 ## Enforcement, carefully
 
+**With the Action Policy on, there is nothing separate to do:** a replay restores
+the stored `action`, so the `action` branch above checks fresh and replayed
+verdicts the same way. The rest of this section is for a verdict with no
+`action`.
+
 **Replays are handled separately, and must be.** If you send an `event_id` and
 your own caller retries, the second response is a replay: `score`, `tier`,
 `reasons` and `shadow_mode` are the original, but `blocked` and `baseline_ready`
@@ -147,6 +168,25 @@ tripped cap — and that decision should not wait on a warm-up window. Folding i
 into the guarded branch is the bug worth avoiding here: during warm-up
 `baseline_ready` is `false`, so a single combined condition would let a blocked
 account straight through.
+
+The `action` branch is for orgs with the Action Policy on. It is the better
+thing to enforce on when you have it: a score-threshold block arrives as
+`action: "block"` with `blocked: false` and a `tier` that may still be `"low"`,
+so neither the `blocked` check nor the `tier` check below sees it.
+
+**Read this before you switch to it.** With the Action Policy on and auto-block
+off, which is the default, a `tier: "high"` call comes back as `action: "allow"`
+with `action_reason: "auto_block_off"`, and this branch serves it, where the
+`tier` branch below would have refused it. That is your policy working as
+configured, not a bug. Turn auto-block on in your Action Policy and set a block
+threshold to have a high-risk call refused as `action: "block"`; watching for
+`auto_block_off` in your logs shows you how many calls that would have caught.
+This recipe deliberately does not override `action` with `tier`: the Action
+Policy is where you decide what to refuse. `action` is
+an open set and an unknown value means allow; the SDK's fail-open default sets
+`"allow"`. With account flags on, `verdict.account` carries the account's flag
+state for your own review queue. Without an Action Policy, `action` is
+`undefined` and the `tier` branch below applies.
 
 Three guards on the risk branch, each earning its place:
 

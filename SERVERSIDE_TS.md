@@ -34,8 +34,22 @@ const verdict = await vectoral.registrations.score({
   event_id: pendingSignup.id, // idempotency; also enables retries
 });
 
-if (verdict.tier >= RegistrationTier.StepUp) return requireStepUp();
+// Enforce on `action`. A value you do not recognise means allow, so match the
+// ones you handle and let everything else through.
+if (verdict.action === "block") return reject();
+if (verdict.action === "review") return holdForReview();
+if (verdict.action === "step_up") return requireStepUp();
+if (verdict.action === "challenge") return showCaptcha();
+// The Action Policy is off for your org: there is no `action`, only the tier.
+if (verdict.action === undefined && verdict.tier >= RegistrationTier.StepUp) return requireStepUp();
+if (verdict.action === undefined && verdict.tier >= RegistrationTier.Challenge) return showCaptcha();
 ```
+
+`action` is what your Action Policy decided, with thresholds, floors, domain
+rules and sanctions already folded in. It is absent when the Action Policy is
+off for your org; the SDK's fail-open default sets `"allow"`. Without an Action
+Policy, `action` is absent and the last two lines fall back to `tier`, so a
+risky signup is not waved through.
 
 `apiKey` falls back to `VECTORAL_API_KEY` and `baseUrl` to `VECTORAL_BASE_URL`,
 so a typical app passes neither. **`baseUrl` is your deployment's endpoint** —

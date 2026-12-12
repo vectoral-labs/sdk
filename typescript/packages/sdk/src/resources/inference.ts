@@ -4,6 +4,7 @@ import type { Transport } from "../http.js";
 import { VectoralError, notifyError } from "../errors.js";
 import { assertAck } from "../http.js";
 import type { ResolvedFingerprintConfig } from "../salt.js";
+import type { ActionReason } from "../policy.js";
 import { computeFingerprint, conversationKey } from "../fingerprint/index.js";
 
 /** Risk banding returned alongside the numeric score. */
@@ -212,6 +213,62 @@ export interface ScoreRequest {
   event_id?: string;
 }
 
+/**
+ * What to do with the request, per your Action Policy. **An open set, and a
+ * value you do not recognise means `"allow"`.** `"block"` is the one to refuse
+ * on; `"challenge"` can appear for accounts the API has flagged or is watching,
+ * and more can follow without a new API version.
+ *
+ * ```ts
+ * if (out.action === "block") return refuse();
+ * if (out.action === "challenge") return stepUpAuth();
+ * // any other action you do not handle: allow
+ * ```
+ *
+ * Never `if (out.action !== "allow") refuse()`.
+ *
+ * `action` is absent unless the Action Policy is on for your org, and **a
+ * missing `action` is not an allow**: with no action to read, keep enforcing on
+ * `blocked` (a manual block or a tripped spend cap) and on `tier`, as you did
+ * before. "Unknown means allow" applies to an unrecognised string only. The
+ * SDK's fail-open default sets `"allow"`.
+ */
+export type ScoreAction = "allow" | "block" | "challenge" | (string & {});
+
+/** Where an account sits on the flag scale. An open set. */
+export type AccountFlagLevel = "normal" | "watch" | "flagged" | (string & {});
+
+/** What set an account's flag level. An open set. */
+export type AccountFlagSetBy =
+  | "rule"
+  | "review"
+  | "user"
+  | "api_key"
+  | "staff"
+  | "case"
+  | "system"
+  | (string & {});
+
+/**
+ * The account's flag state, present when account flags are on for your org and
+ * the account has been evaluated. Read-only context for choosing which
+ * accounts to look at; the level and reasons are **open sets** — show an
+ * unknown value as its code and otherwise ignore it.
+ *
+ * It lags by one background pass of a few seconds: the call that trips a flag
+ * does not carry it, the next one does.
+ */
+export interface AccountFlagState {
+  flag_level: AccountFlagLevel;
+  /** Why the account is at this level. Empty at `"normal"`. */
+  flag_reasons: string[];
+  /** The open flag episode, `flg_<n>`. Omitted when there is none. */
+  flag_id?: string;
+  /** RFC 3339: when the current level began. */
+  flag_since?: string;
+  flag_set_by?: AccountFlagSetBy;
+}
+
 export interface ScoreResponse {
   /** Calibrated [0,1] score. 0 = clean, 1 = certain fraud. */
   score: number;
@@ -246,6 +303,19 @@ export interface ScoreResponse {
    * account through. Check this field on its own, before the risk branch.
    */
   blocked?: boolean;
+  /**
+   * What to do with this request. **Enforce on this** when the Action Policy
+   * is on: `blocked` covers only manual blocks and spend caps, while a
+   * score-threshold block arrives here with `blocked: false`. An unknown value
+   * means allow. See `ScoreAction`. `undefined` when the Action Policy is off.
+   */
+  action?: ScoreAction;
+  /** Why `action` was chosen. Log it; do not branch on it. */
+  action_reason?: ActionReason;
+  /** Shadow mode only: what the policy would have done. Same values as `action`. */
+  policy_action?: ScoreAction;
+  /** The account's flag state, when account flags are on for your org. */
+  account?: AccountFlagState;
   /** True when a browser sensor event was folded into this score. */
   signals_fused?: boolean;
   /** The standalone bot score for the joined session, when fused. */
@@ -323,6 +393,9 @@ const FAIL_OPEN_SCORE: Omit<ScoreResponse, "error"> = {
   deep_mode_active: false,
   baseline_ready: false,
   shadow_mode: false,
+  // An unknown action means allow; say so rather than leave a caller that
+  // enforces on `action` reading `undefined`.
+  action: "allow",
   degraded: true,
 };
 

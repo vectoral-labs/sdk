@@ -53,7 +53,9 @@ The response is one fused verdict over the request and account signals:
 
 `score` is calibrated `[0,1]`; `tier` bands it (`medium` at `>=0.30`, `high` at
 `>=0.60`, and not a pure function of `score` — automated traffic is lifted to at
-least `medium` whatever it scored). **`tier` is the field to act on.** `reasons`
+least `medium` whatever it scored). **Act on `action` when your org has the Action Policy on, and on `tier` when
+`action` is absent.** (With auto-block off, the default, a `tier: "high"` call
+still returns `action: "allow"` with `action_reason: "auto_block_off"`.) `reasons`
 is an open set for your logs and support conversations — never write an
 exhaustive `switch` over it.
 

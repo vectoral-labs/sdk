@@ -10,7 +10,11 @@ const verdict = await vectoral.inference.score({
   request: { ip: req.ip, model_requested: "claude-opus-5" },
 });
 
-if (verdict.tier === "high") return refuse();
+// Action Policy on: enforce on `action`. An unrecognised value means allow.
+if (verdict.action === "block") return refuse();
+if (verdict.action === "challenge") return askToReverify();
+// Action Policy off: there is no `action`, so use `blocked` and the tier.
+if (verdict.action === undefined && (verdict.blocked || verdict.tier === "high")) return refuse();
 
 const completion = await llm.complete(prompt);
 
@@ -69,7 +73,9 @@ without a version bump.
 `reasons` names up to three contributing factors from the scoring algorithm,
 most significant first, plus any operational codes — so a response can carry
 more than three. They are for your logs and for support conversations — **the
-field to act on is `tier`**.
+field to act on is `action` when your org has the Action Policy on, and `tier`
+when `action` is absent**. (With auto-block off, the default, a `tier: "high"`
+call still returns `action: "allow"` with `action_reason: "auto_block_off"`.)
 
 **The set is open.** Reasons are produced by the scoring algorithm running
 server-side, which ships independently of the SDK, so a code you have never seen

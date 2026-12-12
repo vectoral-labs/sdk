@@ -72,7 +72,9 @@ Your account begins in a shadow-mode window — one window per customer, not one
 per end-user. Responses carry `shadow_mode: true`.
 
 What that means differs by endpoint, and the difference matters. For
-**registration screening** the tier is genuinely pinned to `0`, so you can
-integrate and deploy without challenging anybody. For **inference scoring** the
+**registration screening** without the Action Policy the tier is pinned to `0`,
+so you can integrate and deploy without challenging anybody. With the Action
+Policy on, `shadow_mode: true` returns the real tier and score and an `action`
+of `allow`, except that a sanctions outcome stays live. For **inference scoring** the
 verdict is real and unmasked throughout — if you want to observe rather than
 enforce during warm-up, branch on `shadow_mode` yourself.

@@ -2,6 +2,7 @@
 
 import type { Transport } from "../http.js";
 import { VectoralError, notifyError } from "../errors.js";
+import type { ActionReason } from "../policy.js";
 
 /** Browser-environment tells, as collected by `@vectoral-labs/browser`. */
 export interface RegistrationClientBlock {
@@ -92,6 +93,82 @@ export const RegistrationTier = {
   StepUp: 2,
 } as const;
 
+/**
+ * What to do with the signup, per your Action Policy. **An open set, and a
+ * value you do not recognise means `"allow"`** — a newer policy than your code,
+ * not an instruction to refuse. Enforce the actions you handle:
+ *
+ * ```ts
+ * if (verdict.action === "block") return reject();
+ * if (verdict.action === "step_up") return requireStepUp();
+ * if (verdict.action === "review") return holdForReview();
+ * if (verdict.action === "challenge") return showCaptcha();
+ * // any other action you do not handle: allow
+ * ```
+ *
+ * Never `if (verdict.action !== "allow") reject()`: that turns every new
+ * action into an outage.
+ *
+ * `action` is absent unless the Action Policy is on for your org. **When it is
+ * absent there is no action to read, and the tier is what you enforce on**
+ * (`RegistrationTier.Challenge` is a captcha, `RegistrationTier.StepUp` a
+ * step-up), so "unknown means allow" applies to an unrecognised action, never
+ * to a missing one. The SDK's own fail-open default sets `"allow"`.
+ */
+export type RegistrationAction =
+  | "allow"
+  | "challenge"
+  | "step_up"
+  | "review"
+  | "block"
+  | (string & {});
+
+/** Outcome of sanctions screening. An open set; see `RegistrationScreening`. */
+export type ScreeningStatus =
+  | "clear"
+  | "hit"
+  | "cleared"
+  | "unavailable"
+  | "not_screened"
+  | (string & {});
+
+/** One list match inside `RegistrationScreening.matches`. */
+export interface ScreeningMatch {
+  source: string;
+  entry_uid: string;
+  entry_type?: string;
+  name?: string;
+  matched_alias?: string;
+  matched_on?: string[];
+  score?: number;
+  programs?: string[];
+  /** True when a reviewer's clearance covers this match. */
+  cleared?: boolean;
+}
+
+/**
+ * Sanctions screening outcome. `{ status: "not_screened" }` unless you have
+ * opted in.
+ *
+ * `"unavailable"` means the signup could not be screened. It never blocks and
+ * never means `"clear"`: if screening is a compliance obligation, fall back to
+ * your own check. The SDK's fail-open default reports `"unavailable"` for the
+ * same reason.
+ */
+export interface RegistrationScreening {
+  status: ScreeningStatus;
+  screening_id?: string;
+  list_versions?: { source: string; version: string; published_at?: string }[];
+  matches?: ScreeningMatch[];
+  embargo?: { status: string; country?: string; region?: string; basis?: string };
+}
+
+/**
+ * A fact the server could not fully evidence because one of its own lookups
+ * failed or timed out, e.g. `"email_reputation"`. An open set.
+ */
+export type DegradedFact = string;
+
 export interface RegistrationVerdict {
   /**
    * Opaque handle to pass back on `identity.record()` when the account is
@@ -106,11 +183,55 @@ export interface RegistrationVerdict {
   reasons: string[];
   /** True on an idempotent replay of a previous `event_id`. */
   duplicate?: boolean;
-  /** True during the warm-up window, when `tier` is pinned to 0. */
+  /**
+   * True during the warm-up window. Without the Action Policy this pins `tier`
+   * to 0. With it, `tier`, `score` and `reasons` are the real values, and the
+   * policy's own outcome is suppressed: `action` is `"allow"` and
+   * `policy_action` holds what the policy would have done. A sanctions outcome
+   * is the exception and stays live, so a signup can come back in shadow mode
+   * with `action: "review"` or `"block"`.
+   */
   shadow_mode?: boolean;
   /**
+   * What to do with this signup. **Enforce on this**, not on `tier`: the Action
+   * Policy is where thresholds, floors, domain rules and sanctions outcomes
+   * are combined. See `RegistrationAction`; an unknown value means allow.
+   * `undefined` when the Action Policy is off for your org.
+   */
+  action?: RegistrationAction;
+  /** Why `action` was chosen. Log it; do not branch on it. */
+  action_reason?: ActionReason;
+  /**
+   * Shadow mode only: what the policy would have done had shadow mode not
+   * suppressed it. Same values as `action`. Usually `action` is `"allow"`
+   * beside it; when a sanctions outcome is live, `action` is that outcome and
+   * `policy_action` is the stronger one the rest of the policy reached. Use it
+   * to see the effect of turning enforcement on before you do.
+   */
+  policy_action?: RegistrationAction;
+  /**
+   * Present when `action` or `policy_action` is `"step_up"`: what happens to a
+   * signup that fails the step-up you run, `"review"` or `"block"`. This is not
+   * an instruction to refuse now. The SDK has no method for reporting the
+   * step-up result; do that with the step-up endpoint of the HTTP API.
+   */
+  step_up_fails?: "review" | "block" | (string & {});
+  /** Sanctions screening outcome. */
+  screening?: RegistrationScreening;
+  /**
+   * Facts whose evidence was incomplete because a lookup **Vectoral** owns
+   * failed or ran out of time (the server's own `degraded` array, renamed here
+   * because `degraded` is the SDK's fail-open boolean). Absent when everything
+   * resolved, which is nearly always. Log it; a floored fact appearing here
+   * means the floor could not have fired. Does not make the verdict
+   * `degraded`.
+   */
+  degraded_reasons?: DegradedFact[];
+  /**
    * True when this verdict is the SDK's fail-open default rather than a real
-   * answer — the call errored and `failOpen` was on. Log it: a flow silently
+   * answer — the call errored and `failOpen` was on. This is the SDK's own
+   * flag and is unrelated to the server's `degraded` array, which is
+   * `degraded_reasons`. Log it: a flow silently
    * running at `tier: 0` because Vectoral is unreachable looks identical to one
    * where every signup is clean.
    */
@@ -127,6 +248,13 @@ interface RegistrationResponseBody {
   reasons: string[] | null;
   duplicate?: boolean;
   shadow_mode?: boolean;
+  action?: RegistrationAction;
+  action_reason?: ActionReason;
+  policy_action?: RegistrationAction;
+  step_up_fails?: string;
+  screening?: RegistrationScreening;
+  /** The server's `degraded` array of fact names (not the SDK's boolean). */
+  degraded?: DegradedFact[];
 }
 
 const DEADLINE_MIN_MS = 250;
@@ -152,7 +280,7 @@ export class Registrations {
    * Score a registration at form submit.
    *
    * With `failOpen` (the default) this never throws: any network failure,
-   * timeout, or HTTP error yields `tier: 0, degraded: true`. A screening check
+   * timeout, or HTTP error yields `tier: 0, action: "allow", degraded: true`. A screening check
    * that can take your signup page down is worse than no screening check.
    */
   async score(req: RegistrationRequest): Promise<RegistrationVerdict> {
@@ -185,6 +313,14 @@ export class Registrations {
         reasons: body.reasons ?? [],
         ...(body.duplicate !== undefined ? { duplicate: body.duplicate } : {}),
         ...(body.shadow_mode !== undefined ? { shadow_mode: body.shadow_mode } : {}),
+        ...(body.action !== undefined ? { action: body.action } : {}),
+        ...(body.action_reason !== undefined ? { action_reason: body.action_reason } : {}),
+        ...(body.policy_action !== undefined ? { policy_action: body.policy_action } : {}),
+        ...(body.step_up_fails !== undefined ? { step_up_fails: body.step_up_fails } : {}),
+        ...(body.screening !== undefined ? { screening: body.screening } : {}),
+        // The server's `degraded` is a string array; ours is a boolean. Never
+        // spread the body, or the array would land on the boolean's name.
+        ...(Array.isArray(body.degraded) ? { degraded_reasons: body.degraded } : {}),
         degraded: false,
       };
     } catch (err) {
@@ -195,6 +331,11 @@ export class Registrations {
         tier: RegistrationTier.Allow,
         score: 0,
         reasons: [],
+        // Unknown action means allow, so say so rather than leave a caller
+        // that enforces on `action` reading `undefined`. Screening could not
+        // run, and `unavailable` is the one status that never reads as clear.
+        action: "allow",
+        screening: { status: "unavailable" },
         degraded: true,
         error: err,
       };

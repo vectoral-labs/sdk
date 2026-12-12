@@ -49,9 +49,18 @@ const verdict = await vectoral.registrations.score({
   deadline_ms: 600,
 });
 
-if (verdict.tier >= RegistrationTier.StepUp) return requireStepUp();
-if (verdict.tier >= RegistrationTier.Challenge) return showCaptcha();
+// Enforce on `action`; anything you do not recognise means allow.
+if (verdict.action === "block") return reject();
+if (verdict.action === "review") return holdForReview();
+if (verdict.action === "step_up") return requireStepUp();
+if (verdict.action === "challenge") return showCaptcha();
+// The Action Policy is off for your org: there is no `action`, only the tier.
+if (verdict.action === undefined && verdict.tier >= RegistrationTier.StepUp) return requireStepUp();
+if (verdict.action === undefined && verdict.tier >= RegistrationTier.Challenge) return showCaptcha();
 ```
+
+`action` is absent when the Action Policy is off for your org; the last two
+lines then enforce on `tier` instead, so a risky signup is not waved through.
 
 **Request** — `email` is the only required field. Also accepts `ip_hash`, `asn`,
 `ip_country`, `declared_country`, `sensor_token`, `phone`, `username`,
@@ -63,12 +72,18 @@ for what each is worth.
 | Field | Notes |
 | --- | --- |
 | `registration_id` | Pass to `identity.linkRegistration()`. `null` when `degraded` |
+| `action` | **What to do.** `"allow"`, `"challenge"`, `"step_up"`, `"review"` or `"block"` — an open set; **an unknown value means allow**. Absent when the Action Policy is off. `"allow"` on a fail-open default |
+| `action_reason` | Why `action` was chosen, e.g. `"score_threshold"`, `"shadow"`, `"sanctions_match"`. Open set; log it, do not branch on it |
+| `policy_action` | Shadow mode only: what the policy would have done had shadow mode not suppressed it. Beside a live sanctions `action` it is the stronger action the rest of the policy reached |
+| `step_up_fails` | `"review"` or `"block"`, when `action` or `policy_action` is `"step_up"`: what a failed step-up leads to |
+| `screening` | Sanctions screening outcome, `{ status: "not_screened" }` unless you opted in. `"unavailable"` never means clear. The fail-open default reports `"unavailable"` |
+| `degraded_reasons` | Facts the server could not fully evidence because one of *its* lookups failed or timed out, e.g. `["email_reputation"]`. Absent when everything resolved. Not the same as `degraded` below |
 | `tier` | Open ordered scale. **Compare, never switch** |
 | `score` | `[0,1]`. For logging, and for policy layered *on top of* `tier` — **`tier` is not determined by score alone and cannot be recomputed from it** ([why](../concepts/registration-screening.md#score-is-not-the-tier-and-you-cannot-recompute-one-from-the-other)) |
 | `reasons` | Up to three, most significant first. Never `null` — `[]` instead |
 | `duplicate` | True on an idempotent replay |
-| `shadow_mode` | True during warm-up, when `tier` is pinned to `0` |
-| `degraded` | **True when this is the SDK's fail-open default, not a real answer** |
+| `shadow_mode` | True during warm-up. Without the Action Policy `tier` is pinned to `0`. With it, `tier` is real and the policy's outcome is suppressed (`action` is `"allow"`, `policy_action` is what it would have done), except that a sanctions outcome stays live and can arrive as `"review"` or `"block"` |
+| `degraded` | **True when this is the SDK's fail-open default, not a real answer.** The SDK's own boolean — the server's `degraded` array is `degraded_reasons` |
 | `error` | The underlying `VectoralError`, when `degraded` |
 
 `RegistrationTier` exports `Allow: 0`, `Challenge: 1`, `StepUp: 2` as named
@@ -98,6 +113,16 @@ high at `>=0.60`, and note the tier is not a pure function of the score:
 automated traffic is lifted to at least medium whatever it scored), `reasons`,
 `baseline_ready`, `shadow_mode`, `deep_mode_active`, and on a fail-open failure
 `degraded: true`.
+
+When the Action Policy is on for your org it also returns `action` (`"allow"`
+or `"block"`, with `"challenge"` possible for flagged or watched accounts),
+`action_reason`, and in shadow mode `policy_action`. **Enforce on `action`**: a
+score-threshold block arrives with `blocked: false`. With auto-block off in your
+Action Policy, the default, a `tier: "high"` call still returns `action:
+"allow"` with `action_reason: "auto_block_off"`; turn auto-block on to have it
+refused. It is an open set, and an unknown value means allow. With account flags on, `account` carries
+`flag_level`, `flag_reasons`, `flag_id`, `flag_since` and `flag_set_by`. The
+fail-open default sets `action: "allow"`.
 
 `request.prompt_text_to_fingerprint` is **always stripped from the wire**, with
 or without fingerprinting configured, and your request object is never mutated.

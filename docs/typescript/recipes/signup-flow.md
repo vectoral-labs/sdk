@@ -31,6 +31,8 @@ form.addEventListener("submit", async (event) => {
   });
 
   const { action } = await res.json();
+  if (action === "blocked") return showSignupRejected();
+  if (action === "pending_review") return showUnderReview();
   if (action === "captcha") return showCaptcha();
   if (action === "step_up") return showPaymentStep();
   window.location.href = "/welcome";
@@ -44,6 +46,7 @@ place that holds the API key and the only place that knows the real client IP.
 
 ```ts
 import { Vectoral, RegistrationTier } from "@vectoral-labs/sdk";
+import type { RegistrationVerdict } from "@vectoral-labs/sdk";
 import { randomUUID } from "node:crypto";
 
 const vectoral = new Vectoral({
@@ -79,23 +82,32 @@ app.post("/api/signup", async (req, res) => {
 
   await db.pendingSignups.update(pending.id, {
     registrationId: verdict.registration_id,
+    action: verdict.action,
+    actionReason: verdict.action_reason,
     tier: verdict.tier,
     score: verdict.score,
     reasons: verdict.reasons,
     degraded: verdict.degraded,       // log it — see below
   });
 
-  if (verdict.tier >= RegistrationTier.StepUp) {
+  const decision = decide(verdict);
+  if (decision === "block") {
+    return res.status(403).json({ action: "blocked" });
+  }
+  if (decision === "review") {
+    return res.json({ action: "pending_review" });
+  }
+  if (decision === "step_up") {
     return res.json({ action: "step_up" });
   }
-  if (verdict.tier >= RegistrationTier.Challenge) {
+  if (decision === "challenge") {
     return res.json({ action: "captcha" });
   }
 
   const account = await createAccount({ email, password });
   await db.pendingSignups.update(pending.id, { accountId: account.id });
-  // A degraded verdict has `registration_id: null` and `tier: 0`, so it reaches
-  // here having passed both tier checks. There is nothing to link, and the `!`
+  // A degraded verdict has `registration_id: null` and `action: "allow"`, so it
+  // reaches here having passed every check above. There is nothing to link, and the `!`
   // assertion would be a compile-time fiction — guard at runtime instead.
   if (verdict.registration_id) {
     await vectoral.identity.linkRegistration(account.id, verdict.registration_id, {
@@ -106,6 +118,23 @@ app.post("/api/signup", async (req, res) => {
 
   res.json({ action: "allow" });
 });
+
+/**
+ * One place that decides. With the Action Policy on, `action` is the decision:
+ * match the ones you handle, and anything else, including an action added after
+ * you wrote this, means allow. With it off, `action` is absent and the tier is
+ * all there is, so this falls back to it rather than letting a `tier: 2` signup
+ * through unchecked.
+ */
+function decide(v: RegistrationVerdict): "allow" | "challenge" | "step_up" | "review" | "block" {
+  if (v.action !== undefined) {
+    const handled = ["block", "review", "step_up", "challenge"] as const;
+    return handled.find((a) => a === v.action) ?? "allow";
+  }
+  if (v.tier >= RegistrationTier.StepUp) return "step_up";
+  if (v.tier >= RegistrationTier.Challenge) return "challenge";
+  return "allow";
+}
 
 /** Never trust client-reported numbers verbatim. */
 function sanitizeClient(client: unknown) {
@@ -180,7 +209,15 @@ Without negatives, nothing learns where the boundary is.
 
 ## 5. Rolling it out safely
 
-Steps 1–3 are safe to deploy immediately: during the warm-up window `tier` is
-pinned to `0`, so the `action` branches never fire. Ship it, watch the logged
-distribution, and only then start enforcing — top tier first. See
+Steps 1–3 are safe to deploy immediately: during the warm-up window the policy's
+own outcome is suppressed, so `action` is `"allow"` (and, without an Action
+Policy, `tier` is pinned to `0`) and the enforcement branches stay quiet. **One
+exception: a sanctions outcome stays live in shadow mode.** If you opted into
+sanctions screening, a match comes back as `action: "review"` (or `"block"`)
+even now, and the branches above will act on it, which is what you want. In
+shadow mode `policy_action` is what the policy would have done, so log it next
+to `action` and you can see the effect of enforcing before you do; beside a
+live sanctions outcome it is the stronger action the rest of the policy
+reached. Ship it, watch the logged distribution, and only
+then start enforcing — top action first. See
 [registration screening](../../concepts/registration-screening.md#rolling-it-out).

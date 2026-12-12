@@ -87,6 +87,35 @@ The general form of both: correlation compares this signup against your other
 signups that share something with it, so **what you send changes what you get
 back next time**. That is the feature. It just also applies to your test traffic.
 
+## Acting on the action
+
+When the Action Policy is on for your org, the verdict carries an `action`:
+`allow`, `challenge`, `step_up`, `review` or `block`. **Enforce on it.** It is
+where your thresholds, tier floors, domain rules and sanctions outcome are
+combined, so it can say more than the tier does.
+
+```ts
+if (verdict.action === "block") return reject();
+if (verdict.action === "review") return holdForReview();
+if (verdict.action === "step_up") return requireStepUp();
+if (verdict.action === "challenge") return showCaptcha();
+// The Action Policy is off for your org: there is no `action`, only the tier.
+if (verdict.action === undefined && verdict.tier >= RegistrationTier.StepUp) return requireStepUp();
+if (verdict.action === undefined && verdict.tier >= RegistrationTier.Challenge) return showCaptcha();
+return createAccount();
+```
+
+It is an open set, and **a value you do not recognise means allow**. Match the
+actions you handle and let the rest through; `verdict.action !== "allow"` turns
+every new action into an outage. In shadow mode the policy's outcome is
+suppressed: `action` is `"allow"` and `policy_action` is what the policy would
+have done. A sanctions outcome is the exception and stays live, so `action` can
+be `"review"` or `"block"` in shadow mode, with `policy_action` holding the
+stronger action the rest of the policy reached. `action_reason` says why,
+and `step_up_fails` (`review` or `block`) says what a failed step-up leads to.
+When the Action Policy is off, `action` is absent and you enforce on the tier,
+below.
+
 ## Acting on the tier
 
 | Tier | Meaning | Typical action |
@@ -241,8 +270,10 @@ never abort locally on a server that was about to answer.
 ## Rolling it out
 
 1. **Integrate and log.** Send the call, log `tier`, `score` and `reasons`, act
-   on nothing. The warm-up window pins `tier` to `0` anyway, so you can confirm
-   the wiring without challenging anybody.
+   on nothing. Without the Action Policy the warm-up window pins `tier` to `0`
+   anyway; with it, the tier is real but `action` stays `"allow"` (a sanctions
+   outcome excepted). Either way you can confirm the wiring without
+   challenging anybody.
 2. **Check the distribution.** After real traffic, count how many signups land in
    each tier. If a large share are tier 1 or 2, do not start enforcing —
    something in what you are sending is probably misleading us. Ask. Measure it

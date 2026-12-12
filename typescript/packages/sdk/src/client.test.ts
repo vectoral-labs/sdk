@@ -127,6 +127,137 @@ describe("registrations.score", () => {
   });
 });
 
+describe("registrations.score Action Policy fields", () => {
+  const FLAG_ON = {
+    registration_id: "reg_5q",
+    tier: 1,
+    score: 0.604,
+    reasons: ["disposable_email", "email_reputation", "origin_risk"],
+    screening: { status: "not_screened" },
+    action: "challenge",
+    action_reason: "score_threshold",
+  };
+
+  it("passes action and action_reason through", async () => {
+    const { fetch } = stubFetch([json(FLAG_ON)]);
+    const v = new Vectoral({ apiKey: "k", fetch });
+    const out = await v.registrations.score({ email: "a@example.com" });
+    expect(out.action).toBe("challenge");
+    expect(out.action_reason).toBe("score_threshold");
+    expect(out.screening).toEqual({ status: "not_screened" });
+    expect(out.degraded).toBe(false);
+  });
+
+  it("passes through shadow-mode policy_action and step_up_fails", async () => {
+    const { fetch } = stubFetch([
+      json({
+        ...FLAG_ON,
+        action: "allow",
+        action_reason: "shadow",
+        policy_action: "step_up",
+        step_up_fails: "review",
+        shadow_mode: true,
+      }),
+    ]);
+    const v = new Vectoral({ apiKey: "k", fetch });
+    const out = await v.registrations.score({ email: "a@example.com" });
+    expect(out).toMatchObject({
+      action: "allow",
+      action_reason: "shadow",
+      policy_action: "step_up",
+      step_up_fails: "review",
+      shadow_mode: true,
+    });
+  });
+
+  it("passes through a full screening block with a sanctions hit", async () => {
+    const screening = {
+      status: "hit",
+      screening_id: "scr_1",
+      matches: [{ source: "ofac_sdn", entry_uid: "1", name: "X", cleared: false }],
+      embargo: { status: "hit", country: "UA", basis: "address" },
+    };
+    const { fetch } = stubFetch([
+      json({ ...FLAG_ON, tier: 2, action: "review", action_reason: "sanctions_match", screening }),
+    ]);
+    const v = new Vectoral({ apiKey: "k", fetch });
+    const out = await v.registrations.score({ email: "a@example.com" });
+    expect(out.action).toBe("review");
+    expect(out.screening).toEqual(screening);
+  });
+
+  it("exposes the server's degraded array as degraded_reasons without touching the boolean", async () => {
+    const { fetch } = stubFetch([json({ ...FLAG_ON, degraded: ["email_reputation"] })]);
+    const v = new Vectoral({ apiKey: "k", fetch });
+    const out = await v.registrations.score({ email: "a@example.com" });
+    // The boolean is the SDK's own fail-open marker and must stay false for a
+    // real verdict, even when the server reports incomplete evidence.
+    expect(out.degraded).toBe(false);
+    expect(out.degraded_reasons).toEqual(["email_reputation"]);
+  });
+
+  it("omits the policy fields when the Action Policy is off", async () => {
+    const { fetch } = stubFetch([json(REG_OK)]);
+    const v = new Vectoral({ apiKey: "k", fetch });
+    const out = await v.registrations.score({ email: "a@example.com" });
+    expect(out.action).toBeUndefined();
+    expect("action" in out).toBe(false);
+    expect("degraded_reasons" in out).toBe(false);
+  });
+
+  it("keeps an action value this SDK has never seen, so callers can treat it as allow", async () => {
+    const { fetch } = stubFetch([json({ ...FLAG_ON, action: "quarantine" })]);
+    const v = new Vectoral({ apiKey: "k", fetch });
+    const out = await v.registrations.score({ email: "a@example.com" });
+    expect(out.action).toBe("quarantine");
+  });
+
+  it("fails open with action: allow", async () => {
+    const { fetch } = stubFetch([new TypeError("connection refused")]);
+    const v = new Vectoral({ apiKey: "k", fetch });
+    const out = await v.registrations.score({ email: "a@example.com" });
+    expect(out.degraded).toBe(true);
+    expect(out.action).toBe("allow");
+    expect(out.tier).toBe(RegistrationTier.Allow);
+  });
+
+  it("fails open with screening unavailable, never a status that reads as clear", async () => {
+    const { fetch } = stubFetch([new TypeError("connection refused")]);
+    const v = new Vectoral({ apiKey: "k", fetch });
+    const out = await v.registrations.score({ email: "a@example.com" });
+    expect(out.screening).toEqual({ status: "unavailable" });
+  });
+
+  it("ignores a server degraded value that is not an array", async () => {
+    const { fetch } = stubFetch([json({ ...FLAG_ON, degraded: true })]);
+    const v = new Vectoral({ apiKey: "k", fetch });
+    const out = await v.registrations.score({ email: "a@example.com" });
+    expect(out.degraded).toBe(false);
+    expect("degraded_reasons" in out).toBe(false);
+  });
+
+  it("returns a live sanctions action in shadow mode beside the stronger policy_action", async () => {
+    const { fetch } = stubFetch([
+      json({
+        ...FLAG_ON,
+        tier: 2,
+        shadow_mode: true,
+        action: "review",
+        action_reason: "sanctions_match",
+        policy_action: "block",
+      }),
+    ]);
+    const v = new Vectoral({ apiKey: "k", fetch });
+    const out = await v.registrations.score({ email: "a@example.com" });
+    expect(out).toMatchObject({
+      shadow_mode: true,
+      action: "review",
+      action_reason: "sanctions_match",
+      policy_action: "block",
+    });
+  });
+});
+
 describe("retry policy", () => {
   it("does not retry a call without an event_id", async () => {
     const { fetch, calls } = stubFetch([new TypeError("down")]);
@@ -267,6 +398,60 @@ describe("inference.score", () => {
     const v = new Vectoral({ apiKey: "k", fetch });
     const out = await v.inference.score({ account_id: "u1", request: {} });
     expect(out).toMatchObject({ score: 0, tier: "low", degraded: true });
+  });
+
+  it("types and passes through action, action_reason and policy_action", async () => {
+    const { fetch } = stubFetch([
+      json({
+        ...SCORE_OK,
+        action: "allow",
+        action_reason: "shadow",
+        policy_action: "block",
+      }),
+    ]);
+    const v = new Vectoral({ apiKey: "k", fetch });
+    const out = await v.inference.score({ account_id: "u1", request: {} });
+    // Reading these through the typed result is the point: before the fields
+    // were declared this did not compile.
+    const action: string | undefined = out.action;
+    expect(action).toBe("allow");
+    expect(out.action_reason).toBe("shadow");
+    expect(out.policy_action).toBe("block");
+  });
+
+  it("types the account flag object", async () => {
+    const account = {
+      flag_level: "flagged",
+      flag_reasons: ["high_share_new_origin"],
+      flag_id: "flg_4711",
+      flag_since: "2026-11-17T03:12:09Z",
+      flag_set_by: "rule",
+    };
+    const { fetch } = stubFetch([
+      json({ ...SCORE_OK, action: "challenge", action_reason: "account_flagged", account }),
+    ]);
+    const v = new Vectoral({ apiKey: "k", fetch });
+    const out = await v.inference.score({ account_id: "u1", request: {} });
+    expect(out.action).toBe("challenge");
+    expect(out.account).toEqual(account);
+    expect(out.account?.flag_level).toBe("flagged");
+    expect(out.account?.flag_reasons).toEqual(["high_share_new_origin"]);
+  });
+
+  it("leaves action undefined when the Action Policy is off", async () => {
+    const { fetch } = stubFetch([json(SCORE_OK)]);
+    const v = new Vectoral({ apiKey: "k", fetch });
+    const out = await v.inference.score({ account_id: "u1", request: {} });
+    expect(out.action).toBeUndefined();
+    expect(out.account).toBeUndefined();
+  });
+
+  it("fails open with action: allow", async () => {
+    const { fetch } = stubFetch([new TypeError("down")]);
+    const v = new Vectoral({ apiKey: "k", fetch });
+    const out = await v.inference.score({ account_id: "u1", request: {} });
+    expect(out.degraded).toBe(true);
+    expect(out.action).toBe("allow");
   });
 });
 
