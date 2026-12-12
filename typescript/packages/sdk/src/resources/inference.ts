@@ -222,11 +222,16 @@ export interface ScoreRequest {
  * ```ts
  * if (out.action === "block") return refuse();
  * if (out.action === "challenge") return stepUpAuth();
- * // anything else, including undefined: allow
+ * // any other action you do not handle: allow
  * ```
  *
- * Never `if (out.action !== "allow") refuse()`. Absent unless the Action Policy
- * is on for your org; the SDK's fail-open default sets `"allow"`.
+ * Never `if (out.action !== "allow") refuse()`.
+ *
+ * `action` is absent unless the Action Policy is on for your org, and **a
+ * missing `action` is not an allow**: with no action to read, keep enforcing on
+ * `blocked` (a manual block or a tripped spend cap) and on `tier`, as you did
+ * before. "Unknown means allow" applies to an unrecognised string only. The
+ * SDK's fail-open default sets `"allow"`.
  */
 export type ScoreAction = "allow" | "block" | "challenge" | (string & {});
 

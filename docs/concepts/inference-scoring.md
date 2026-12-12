@@ -10,10 +10,11 @@ const verdict = await vectoral.inference.score({
   request: { ip: req.ip, model_requested: "claude-opus-5" },
 });
 
-// Action Policy on: enforce on `action` (an unknown value means allow).
+// Action Policy on: enforce on `action`. An unrecognised value means allow.
 if (verdict.action === "block") return refuse();
-// Action Policy off: there is no `action`, so the tier is what you have.
-if (verdict.action === undefined && verdict.tier === "high") return refuse();
+if (verdict.action === "challenge") return askToReverify();
+// Action Policy off: there is no `action`, so use `blocked` and the tier.
+if (verdict.action === undefined && (verdict.blocked || verdict.tier === "high")) return refuse();
 
 const completion = await llm.complete(prompt);
 
