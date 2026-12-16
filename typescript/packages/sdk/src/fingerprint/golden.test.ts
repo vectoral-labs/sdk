@@ -66,6 +66,10 @@ describe("promptFingerprintBlock argument rules", () => {
     expect(() => promptFingerprintBlock(text, { salt: "", saltId: "" })).toThrow(TypeError);
   });
 
+  it("allows a saltId that differs from the reserved prefix by case", () => {
+    expect(promptFingerprintBlock(text, { salt, saltId: "Vectoral:x" })?.salt_id).toBe("Vectoral:x");
+  });
+
   it("throws on a reserved vectoral: saltId", () => {
     for (const saltId of ["vectoral:unsalted-v1", "vectoral:foo"]) {
       expect(() => promptFingerprintBlock(text, { salt, saltId })).toThrow(/reserved/);

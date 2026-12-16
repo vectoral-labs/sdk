@@ -36,9 +36,10 @@ the project follows [Semantic Versioning](https://semver.org/) — with the usua
   sent nothing. Now, when a score call carries that field and you have not
   configured a salt, the client sends the unsalted `vectoral:unsalted-v1` block.
   The prompt text still never leaves the process, but anyone who can guess a
-  prompt can confirm it against an unsalted fingerprint. To keep sending nothing,
+  prompt can confirm it against an unsalted fingerprint. To stop the client computing one,
   set `fingerprint: { enabled: false }`, or stop passing
-  `prompt_text_to_fingerprint`. For a salted block, which nobody can confirm a guess
+  `prompt_text_to_fingerprint`. A `request.prompt_fingerprint` you pass in
+  yourself is always sent as is, as in 0.2.0. For a salted block, which nobody can confirm a guess
   against without the salt, pass `fingerprint: { salt, saltId }`.
   `fingerprint.enabled` is no longer required, and `vectoral.fingerprintingActive`
   is now true by default.
@@ -49,7 +50,7 @@ the project follows [Semantic Versioning](https://semver.org/) — with the usua
   client turns fingerprinting off and warns, as 0.2.0 did. It does not fall back
   to the unsalted block. Remove the `fingerprint` config if you want the
   unsalted block.
-- `@vectoral-labs/sdk`: a `saltId` starting with `vectoral:` is reserved (the
+- `@vectoral-labs/sdk`: a `saltId` starting with the lowercase prefix `vectoral:` is reserved (the
   server drops those blocks). The client turns fingerprinting off with a warning
   and `promptFingerprintBlock` throws.
 - **Minimum Node is now 20.** It was declared as 18, but the test toolchain

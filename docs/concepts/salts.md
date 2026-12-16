@@ -58,17 +58,27 @@ salt. You make it and keep it, and you choose the `saltId`, a name for the era
 the salt belongs to:
 
 ```ts
-// Default: no fingerprint config at all.
-const vectoral = new Vectoral({ apiKey: process.env.VECTORAL_API_KEY });
+// Default: no fingerprint config and no VECTORAL_FINGERPRINT_SALT* variables.
+const vectoral = new Vectoral();
 
-// Optional upgrade: salted.
+// Optional upgrade, option 1: set VECTORAL_FINGERPRINT_SALT and
+// VECTORAL_FINGERPRINT_SALT_ID in the environment. The client reads them, so
+// this same `new Vectoral()` now sends the salted block.
+
+// Option 2: pass them in code.
 const salted = new Vectoral({
   fingerprint: {
-    salt: process.env.VECTORAL_FINGERPRINT_SALT,     // 128+ bits, secret
-    saltId: process.env.VECTORAL_FINGERPRINT_SALT_ID // e.g. "acme-2026-09"
+    salt: mySecretFromYourVault, // 128+ bits, secret
+    saltId: "acme-2026-09",      // your name for this salt's era
   },
 });
 ```
+
+The client reads those two variables whenever they are set, so a deploy that
+exports them is salted even if the code passes no `fingerprint` option. Writing
+`salt: process.env.X` yourself is only needed for a variable with another name.
+If you pass `salt` or `saltId` keys and the values are `undefined` or empty, the
+client treats that as a salted setup that failed and turns fingerprinting off.
 
 Prompt text never leaves your process. The SDK normalizes and hashes it
 in-process and sends only the digest. `request.prompt_text_to_fingerprint` is

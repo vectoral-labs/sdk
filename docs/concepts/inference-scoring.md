@@ -136,7 +136,7 @@ not deployed `@vectoral-labs/browser`, you will never see one.
 | --- | --- |
 | `account_id` | Required. The join key for all scoring history — stable per end user, not per session |
 | `request.ip` | The IP **your server** observed, from your trusted proxy header. A browser-reported IP is worth nothing |
-| `session_id` | Stored for forensic correlation, and doubles as the conversation key for prompt fingerprints |
+| `session_id` | Stored for forensic correlation. With a salted prompt fingerprint it also becomes the block's `conversation_key`; the unsalted block has none |
 | `request.model_requested` | Model-mix features |
 | `request.estimated_prompt_tokens` | Cost projection before the call |
 | `account.first_seen` | Account age; sharply improves early scoring |
@@ -162,7 +162,10 @@ body. Verify it on your own wire if you like.
 
 What is *not* unconditional is the fingerprint. One is computed and attached only
 when the call actually carries text, fingerprinting has not been switched off
-(`fingerprint: { enabled: false }`), and that text clears the 8-token floor.
+(`fingerprint: { enabled: false }`), and that text clears the 8-token floor. That
+describes the block the client computes. A `request.prompt_fingerprint` you
+build yourself and pass in is sent as is, even when the client is switched off or
+holds a different salt.
 Below the floor there is not enough to hash stably, so nothing is sent rather
 than something noisy. With no salt configured the block is unsalted; with a
 salt and `saltId` it is salted. See [fingerprinting](fingerprinting.md).

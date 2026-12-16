@@ -40,6 +40,23 @@ const REG_OK = {
   reasons: ["fresh_domain"],
 };
 
+// The client reads these when the options carry no salt, so a developer or CI
+// shell that exports them must not change what these tests see.
+const FP_ENV = ["VECTORAL_FINGERPRINT_SALT", "VECTORAL_FINGERPRINT_SALT_ID"] as const;
+const savedFpEnv: Record<string, string | undefined> = {};
+beforeEach(() => {
+  for (const k of FP_ENV) {
+    savedFpEnv[k] = process.env[k];
+    delete process.env[k];
+  }
+});
+afterEach(() => {
+  for (const k of FP_ENV) {
+    if (savedFpEnv[k] === undefined) delete process.env[k];
+    else process.env[k] = savedFpEnv[k];
+  }
+});
+
 describe("construction", () => {
   const saved = process.env.VECTORAL_API_KEY;
   beforeEach(() => {
@@ -48,6 +65,17 @@ describe("construction", () => {
   afterEach(() => {
     if (saved === undefined) delete process.env.VECTORAL_API_KEY;
     else process.env.VECTORAL_API_KEY = saved;
+  });
+
+  it("accepts process.env values that may be undefined (documented usage)", () => {
+    process.env.VECTORAL_API_KEY = "k";
+    expect(
+      () =>
+        new Vectoral({
+          apiKey: process.env.VECTORAL_API_KEY,
+          baseUrl: process.env.VECTORAL_BASE_URL,
+        }),
+    ).not.toThrow();
   });
 
   it("requires a credential", () => {
@@ -345,7 +373,7 @@ describe("inference.score", () => {
       apiKey: "k",
       fetch,
       onWarning: warn,
-      fingerprint: { enabled: true, salt: process.env["NOPE_SALT"], saltId: process.env["NOPE_ID"] },
+      fingerprint: { enabled: true, salt: undefined, saltId: undefined },
     });
     expect(v.fingerprintingActive).toBe(false);
     expect(warn).toHaveBeenCalledOnce();

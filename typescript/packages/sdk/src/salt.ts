@@ -143,7 +143,7 @@ export function resolveFingerprintConfig(
     );
     return { config: null, warnings };
   }
-  if (saltId.toLowerCase().startsWith(RESERVED_SALT_ID_PREFIX)) {
+  if (saltId.startsWith(RESERVED_SALT_ID_PREFIX)) {
     warnings.push(
       `fingerprint.saltId must not start with "${RESERVED_SALT_ID_PREFIX}" ` +
         "(reserved; the server drops those blocks). Prompt fingerprinting is disabled.",

@@ -20,7 +20,7 @@ const vectoral = new Vectoral({ apiKey: process.env.VECTORAL_API_KEY });
 | `failOpen` | `true` | Scoring calls degrade instead of throwing |
 | `fetch` | global `fetch` | Any `(url, init) => Promise<Response>` |
 | `headers` | `{}` | Merged into every request |
-| `fingerprint` | unsalted block | `{ salt, saltId }` for the salted block, `{ enabled: false }` to switch off; `saltId` must not start with `vectoral:`; see [salts](../concepts/salts.md) |
+| `fingerprint` | unsalted block | `{ salt, saltId }` for the salted block, `{ enabled: false }` to stop the client computing one; `saltId` must not start with `vectoral:`; see [salts](../concepts/salts.md) |
 | `onError` | none | `(err, context)` for every fail-open failure. Wire this up |
 | `onWarning` | `console.warn` | Non-fatal configuration problems |
 
@@ -30,7 +30,10 @@ else about fingerprint configuration warns and disables rather than throwing.
 
 `vectoral.fingerprintingActive` reports whether prompt fingerprinting is on. It
 is true by default (unsalted counts) and false after `enabled: false` or a
-rejected salt configuration.
+rejected salt configuration. In that state the client computes no fingerprint,
+but a `request.prompt_fingerprint` you pass in yourself (from
+`promptFingerprintBlock`, for example) is still sent as is, with any `salt_id`
+it carries. The client does not check or replace a block you built.
 
 ## `vectoral.registrations`
 

@@ -1,4 +1,4 @@
-import { describe, it, expect, afterEach } from "vitest";
+import { describe, it, expect, afterEach, beforeEach } from "vitest";
 import {
   resolveFingerprintConfig,
   generateSalt,
@@ -9,6 +9,11 @@ import { VectoralConfigError } from "./errors.js";
 
 const GOOD_SALT = "9f".repeat(20);
 
+const clearEnv = () => {
+  delete process.env.VECTORAL_FINGERPRINT_SALT;
+  delete process.env.VECTORAL_FINGERPRINT_SALT_ID;
+};
+beforeEach(clearEnv);
 afterEach(() => {
   delete process.env.VECTORAL_FINGERPRINT_SALT;
   delete process.env.VECTORAL_FINGERPRINT_SALT_ID;
@@ -63,10 +68,18 @@ describe("resolveFingerprintConfig", () => {
   });
 
   it("rejects a reserved vectoral: saltId", () => {
-    for (const saltId of ["vectoral:unsalted-v1", "vectoral:foo", "Vectoral:x"]) {
+    for (const saltId of ["vectoral:unsalted-v1", "vectoral:foo"]) {
       const { config, warnings } = resolveFingerprintConfig({ salt: GOOD_SALT, saltId });
       expect(config).toBeNull();
       expect(warnings[0]).toMatch(/vectoral:/);
+    }
+  });
+
+  it("matches the server: only the exact lowercase vectoral: prefix is reserved", () => {
+    for (const saltId of ["Vectoral:x", "VECTORAL:x", "vectoral-x", "my-vectoral:x"]) {
+      const { config, warnings } = resolveFingerprintConfig({ salt: GOOD_SALT, saltId });
+      expect(config).not.toBeNull();
+      expect(warnings).toEqual([]);
     }
   });
 

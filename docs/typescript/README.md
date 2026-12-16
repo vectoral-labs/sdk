@@ -36,12 +36,10 @@ const vectoral = new Vectoral({
   retries: 2,                             // only for calls with an event_id
   failOpen: true,                         // scoring calls degrade, never throw
   onError: (err, context) => logger.warn({ err, context }, "vectoral degraded"),
-  // Optional salt for prompt fingerprints; without it the SDK sends the
-  // unsalted block. See docs/concepts/salts.md.
-  fingerprint: {
-    salt: process.env.VECTORAL_FINGERPRINT_SALT,
-    saltId: process.env.VECTORAL_FINGERPRINT_SALT_ID,
-  },
+  // No fingerprint option: calls that pass prompt_text_to_fingerprint send the
+  // unsalted block. To use a salt, set VECTORAL_FINGERPRINT_SALT and
+  // VECTORAL_FINGERPRINT_SALT_ID (read automatically) or pass
+  // fingerprint: { salt, saltId }. See docs/concepts/salts.md.
 });
 ```
 

@@ -141,7 +141,7 @@ most importantly **account farms sharing one script**. Add these where you can:
 | `request.session_signals.ms_since_signup` | accounts that sign up and immediately hammer the API |
 | `request.session_signals.interaction_events_count` | scripted use with no real UI interaction |
 | `request.prompt_fingerprint` | prompt repetition, known-bad templates |
-| `request.prompt_fingerprint.band_keys` | **account farms sharing one script** |
+| `request.prompt_fingerprint.minhash` and `.band_keys` | **account farms sharing one script** |
 | `account.context.plan_type`, `has_payment_method` | account risk |
 | `model` on the post-call event | reseller model mix |
 
@@ -151,8 +151,11 @@ entirely, while sending it (even `{}`) makes them participate, and
 data". Send it when you can measure it, omit it when you cannot.
 
 `prompt_fingerprint` is computed **in your process** from the prompt text; we
-never receive the prompt itself. `band_keys` is optional inside that block —
-skipping it leaves cross-account reuse undetectable, so send it.
+never receive the prompt itself. `minhash` and `band_keys` are optional inside
+that block, but they go together: send both or neither, because a block with
+only one of them is dropped. Skipping both leaves cross-account reuse
+undetectable, so send them. `band_keys` is 16 signed 64-bit integers written as
+decimal strings, and `minhash` is the base64 of 128 bytes.
 
 The default block is **unsalted**: every hash uses the same fixed seed,
 `salt_id` is `vectoral:unsalted-v1`, `simhash_global` is present and equal to

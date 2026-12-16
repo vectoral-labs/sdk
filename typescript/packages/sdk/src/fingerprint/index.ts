@@ -148,7 +148,7 @@ export function promptFingerprintBlock(
         "(pass neither for the unsalted block)",
     );
   }
-  if (saltId.toLowerCase().startsWith(RESERVED_SALT_ID_PREFIX)) {
+  if (saltId.startsWith(RESERVED_SALT_ID_PREFIX)) {
     throw new TypeError(
       `promptFingerprintBlock: saltId must not start with "${RESERVED_SALT_ID_PREFIX}" (reserved)`,
     );

@@ -16,14 +16,14 @@ export interface VectoralOptions {
    * `process.env.VECTORAL_API_KEY`. Provide exactly one of `apiKey` or
    * `customerId`.
    */
-  apiKey?: string;
+  apiKey?: string | undefined;
   /**
    * Customer identifier, sent as `X-Customer-ID`. Only for a self-hosted or
    * in-VPC deployment running in header auth mode.
    */
-  customerId?: string;
+  customerId?: string | undefined;
   /** API base URL. Defaults to `VECTORAL_BASE_URL`, then the hosted endpoint. */
-  baseUrl?: string;
+  baseUrl?: string | undefined;
   /** Per-request timeout in ms. Default 5000. */
   timeoutMs?: number;
   /** Custom fetch implementation. Defaults to global fetch. */
@@ -51,8 +51,9 @@ export interface VectoralOptions {
    * that carries `request.prompt_text_to_fingerprint` sends the unsalted
    * fingerprint block, which anyone who can guess the prompt can confirm. (0.2.0
    * sent nothing without a salt.) Add `{ salt, saltId }` for the salted block,
-   * or `{ enabled: false }` to send no fingerprint. The text itself never
-   * leaves the process.
+   * or `{ enabled: false }` to stop the client computing one. A
+   * `request.prompt_fingerprint` you pass in yourself is always sent as is,
+   * whatever this option says. The text itself never leaves the process.
    */
   fingerprint?: FingerprintOptions;
   /** Called for every fail-open failure. Default: none (silent). Wire this up. */
