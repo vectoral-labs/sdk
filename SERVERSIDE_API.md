@@ -154,6 +154,22 @@ data". Send it when you can measure it, omit it when you cannot.
 never receive the prompt itself. `band_keys` is optional inside that block —
 skipping it leaves cross-account reuse undetectable, so send it.
 
+The default block is **unsalted**: every hash uses the same fixed seed,
+`salt_id` is `vectoral:unsalted-v1`, `simhash_global` is present and equal to
+`simhash`, and there is no `conversation_key`. A secret salt of your own, with a
+`salt_id` you choose for its era, is an optional upgrade that stops anyone who
+can guess a prompt from confirming it against the fingerprint. A salted block
+has a `conversation_key` and must not send `simhash_global` equal to `simhash`.
+Vectoral never generates or stores your salt.
+
+In TypeScript, `promptFingerprintBlock(text)` from `@vectoral-labs/sdk` builds
+the block in one call (see [`SERVERSIDE_TS.md`](SERVERSIDE_TS.md)). In any other
+language, follow the recipe at
+<https://docs.vectoral.com/integration/prompt-fingerprints> and check your
+output against the published test vectors,
+[`fingerprint-test-vectors.json`](typescript/packages/sdk/src/fingerprint/testdata/fingerprint-test-vectors.json),
+which cover both modes. A wrong fingerprint raises no error; it just never matches anything.
+
 Do **not** implement `request.prompt_text` on your own judgement: it sends actual
 prompt content to Vectoral and unlocks nothing the fingerprint does not. The
 fingerprint is the privacy-preserving equivalent.
@@ -316,4 +332,4 @@ so it fits an API-path project.
 
 - [Inference scoring](docs/concepts/inference-scoring.md) — the score → call → telemetry loop
 - [Registration screening](docs/concepts/registration-screening.md) — scoring a signup before the account exists
-- [Salts](docs/concepts/salts.md) — read before enabling prompt fingerprinting
+- [Salts](docs/concepts/salts.md): unsalted by default, salted if you want it

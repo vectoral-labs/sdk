@@ -11,17 +11,10 @@ import type { PostCallEvent } from "@vectoral-labs/sdk";
 
 const vectoral = new Vectoral({
   apiKey: process.env.VECTORAL_API_KEY,
-  fingerprint: {
-    enabled: true,
-    salt: process.env.VECTORAL_FINGERPRINT_SALT,
-    saltId: process.env.VECTORAL_FINGERPRINT_SALT_ID,
-  },
+  // No fingerprint config: the SDK sends the unsalted block. To use a salt of
+  // your own, pass fingerprint: { salt, saltId }.
   onError: (err, context) => logger.warn({ err, context }, "vectoral degraded"),
 });
-
-if (!vectoral.fingerprintingActive) {
-  logger.error("prompt fingerprinting is configured but not active — check the salt");
-}
 
 export async function guardedCompletion(req: Request, prompt: string) {
   const accountId = req.user.id;

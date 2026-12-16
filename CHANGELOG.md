@@ -10,6 +10,15 @@ the project follows [Semantic Versioning](https://semver.org/) — with the usua
 
 ### Added
 
+- `@vectoral-labs/sdk`: unsalted prompt fingerprints. New exports
+  `promptFingerprintBlock(text, opts?)`, which returns the ready-to-send
+  `prompt_fingerprint` block (unsalted without a salt, salted with
+  `{ salt, saltId }`, `undefined` under the 8-token floor), and
+  `computeUnsaltedFingerprint(text)`. The unsalted block uses `salt_id`
+  `vectoral:unsalted-v1`, seeds every hash with the global seed, sets
+  `simhash_global` equal to `simhash`, and has no `conversation_key`. Verified
+  against the public cross-language vectors, vendored as
+  `fingerprint-test-vectors.json`.
 - `@vectoral-labs/browser`: standalone `<script>` build of the device fingerprint
   (`dist/vectoral-fingerprint.js`, also reachable as the `./standalone` export).
   Exposes `window.vectoralFp`, reads `data-site-key` off its own script tag, and
@@ -21,6 +30,15 @@ the project follows [Semantic Versioning](https://semver.org/) — with the usua
 
 ### Changed
 
+- `@vectoral-labs/sdk`: **prompt fingerprinting now works without a salt.** When
+  a score call carries `request.prompt_text_to_fingerprint` and no salt is
+  configured, the client sends the unsalted block instead of nothing. A salt and
+  `saltId` still give the salted block, and `fingerprint: { enabled: false }`
+  turns the feature off. `fingerprint.enabled` is no longer required. A salt
+  that was supplied but is unusable (no `saltId`, a placeholder, under 32
+  characters) still disables fingerprinting with a warning. The prompt text
+  still never leaves the process. The salt is now described as an optional
+  upgrade that stops anyone who can guess a prompt from confirming it.
 - **Minimum Node is now 20.** It was declared as 18, but the test toolchain
   never ran there: vitest 4 pulls in rolldown, which imports `styleText` from
   `node:util` — added in Node 20.12 and absent from every 18.x. Node 18 reached

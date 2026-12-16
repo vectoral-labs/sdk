@@ -4,7 +4,7 @@ import type { Transport } from "../http.js";
 import { VectoralError, notifyError } from "../errors.js";
 import { assertAck } from "../http.js";
 import type { ResolvedFingerprintConfig } from "../salt.js";
-import { computeFingerprint, conversationKey } from "../fingerprint/index.js";
+import { promptFingerprintBlock } from "../fingerprint/index.js";
 
 /** Risk banding returned alongside the numeric score. */
 export type Tier = "low" | "medium" | "high";
@@ -177,9 +177,9 @@ export interface RequestBlock {
   /** Customer-precomputed embedding (alternative to `prompt_text`). */
   prompt_embedding?: number[];
   /**
-   * LOCAL-ONLY input for prompt fingerprinting. When fingerprinting is
-   * configured, the SDK hashes this in-process and attaches
-   * `prompt_fingerprint`. **This field is always stripped before the request
+   * LOCAL-ONLY input for prompt fingerprinting. The SDK hashes this
+   * in-process and attaches `prompt_fingerprint`: the unsalted block by
+   * default, the salted one when the client has a salt. **This field is always stripped before the request
    * leaves the process** — enabled or not — and is independent of
    * `prompt_text`/Deep Mode.
    */
@@ -408,56 +408,37 @@ export class Inference {
   }
 
   /**
-   * Consume `prompt_text_to_fingerprint` (always stripped from the wire,
-   * enabled or not) and attach the computed block when fingerprinting is
+   * Consume `prompt_text_to_fingerprint` (always stripped from the wire) and attach the computed block when fingerprinting is
    * active. The caller's object is never mutated.
    */
   private prepare(req: ScoreRequest): ScoreRequest {
     const { prompt_text_to_fingerprint: text, ...rest } = req.request;
     const out: ScoreRequest = { ...req, request: rest };
     const cfg = this.opts.fingerprint;
-    if (!cfg) {
-      if (text !== undefined && text !== "" && !this.warnedMissingFingerprintInput) {
-        this.warnedMissingFingerprintInput = true;
-        this.opts.onWarning?.(
-          "request.prompt_text_to_fingerprint was supplied but prompt " +
-            "fingerprinting is not configured — the text was stripped and no " +
-            "fingerprint was sent. Set `fingerprint: { enabled: true, salt, saltId }`",
-        );
-      }
-      return out;
-    }
+    if (!cfg) return out;
     // A caller who precomputed their own block (a proxy, a batch importer)
     // asked for exactly that. Recomputing over it would silently discard work
     // the docs tell them to do.
     if (rest.prompt_fingerprint !== undefined) return out;
     if (text === undefined || text === "") {
-      if (!this.warnedMissingFingerprintInput) {
+      if (cfg.warnOnMissingText && !this.warnedMissingFingerprintInput) {
         this.warnedMissingFingerprintInput = true;
         this.opts.onWarning?.(
-          "prompt fingerprinting is configured but this score() call has no " +
+          "prompt fingerprinting is enabled but this score() call has no " +
             "request.prompt_text_to_fingerprint — no fingerprint sent",
         );
       }
       return out;
     }
-    const fp = computeFingerprint(text, cfg.salt, {
-      minHash: true,
-      global: cfg.shareGlobal,
-    });
     // Under the 8-token floor there is not enough text for a stable
     // fingerprint; send nothing rather than something noisy.
-    if (fp.tooShort) return out;
-    const block: PromptFingerprintBlock = {
-      v: 1,
-      salt_id: cfg.saltId,
-      simhash: fp.simhash!,
-      exact_hash: fp.exactHash!,
-      conversation_key: req.session_id ?? conversationKey(text, cfg.salt),
-      minhash: fp.minhashB64!,
-      band_keys: fp.bandKeys!,
-    };
-    if (cfg.shareGlobal) block.simhash_global = fp.simhashGlobal!;
+    const block = promptFingerprintBlock(text, {
+      salt: cfg.salt,
+      saltId: cfg.saltId,
+      shareGlobal: cfg.shareGlobal,
+      conversationKey: req.session_id,
+    });
+    if (!block) return out;
     out.request = { ...rest, prompt_fingerprint: block };
     return out;
   }

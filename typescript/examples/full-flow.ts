@@ -18,8 +18,6 @@ import {
   Vectoral,
   RegistrationTier,
   VectoralError,
-  generateSalt,
-  suggestSaltId,
 } from "../packages/sdk/src/index.js";
 
 const baseUrl = process.env.VECTORAL_BASE_URL;
@@ -89,13 +87,8 @@ if (isReserved(emailDomain)) {
 const vectoral = new Vectoral({
   baseUrl,
   onError: (err, context) => console.warn(`  ! degraded [${context}]: ${err.message}`),
-  fingerprint: {
-    enabled: true,
-    // A real deployment reads these from a secret manager. Generating one here
-    // is fine only because nothing in this script is compared across runs.
-    salt: process.env.VECTORAL_FINGERPRINT_SALT ?? generateSalt(),
-    saltId: process.env.VECTORAL_FINGERPRINT_SALT_ID ?? suggestSaltId(),
-  },
+  // No fingerprint config: the unsalted block is sent. To use a salt of your
+  // own, add fingerprint: { salt, saltId }.
 });
 
 const accountId = `demo_${randomUUID().slice(0, 8)}`;

@@ -50,5 +50,15 @@ export type { Label, LabelRequest } from "./resources/labels.js";
 export { generateSalt, suggestSaltId, MIN_SALT_LENGTH } from "./salt.js";
 export type { FingerprintOptions } from "./salt.js";
 
-export { computeFingerprint, conversationKey } from "./fingerprint/index.js";
-export type { ComputedFingerprint } from "./fingerprint/index.js";
+export {
+  computeFingerprint,
+  computeUnsaltedFingerprint,
+  promptFingerprintBlock,
+  conversationKey,
+  UNSALTED_SALT_ID,
+} from "./fingerprint/index.js";
+export type {
+  ComputedFingerprint,
+  PromptFingerprintOptions,
+  PromptFingerprintWire,
+} from "./fingerprint/index.js";

@@ -16,8 +16,13 @@ afterEach(() => {
 
 describe("resolveFingerprintConfig", () => {
   it("is inert when not enabled", () => {
-    expect(resolveFingerprintConfig(undefined).config).toBeNull();
     expect(resolveFingerprintConfig({ enabled: false }).config).toBeNull();
+  });
+
+  it("is unsalted by default", () => {
+    const { config, warnings } = resolveFingerprintConfig(undefined);
+    expect(config).toEqual({ shareGlobal: false, warnOnMissingText: false });
+    expect(warnings).toEqual([]);
   });
 
   it("throws only for shareGlobal without enabled", () => {
@@ -34,14 +39,15 @@ describe("resolveFingerprintConfig", () => {
       salt: GOOD_SALT,
       saltId: "s_2026_09",
       shareGlobal: false,
+      warnOnMissingText: true,
     });
     expect(warnings).toEqual([]);
   });
 
-  it("disables with a warning rather than throwing when the salt is missing", () => {
-    const { config, warnings } = resolveFingerprintConfig({ enabled: true });
+  it("disables with a warning when only one of salt and saltId is given", () => {
+    const { config, warnings } = resolveFingerprintConfig({ salt: GOOD_SALT });
     expect(config).toBeNull();
-    expect(warnings[0]).toMatch(/salt\/saltId are missing/);
+    expect(warnings[0]).toMatch(/together/);
   });
 
   it("rejects a short salt", () => {

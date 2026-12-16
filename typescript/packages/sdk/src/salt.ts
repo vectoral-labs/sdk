@@ -6,9 +6,10 @@
 //   secret tenant salt  -> only you. Nobody without the salt can correlate your
 //                          fingerprints, including against a dictionary of
 //                          guessed prompts.
-//   no salt ("global")  -> every Vectoral customer who opted in. Catches a farm
-//                          that reuses the same prompts across victims, at the
-//                          cost of that comparability.
+//   no salt (the default) -> every Vectoral customer who sends the unsalted
+//                          block. Catches a farm that reuses the same prompts
+//                          across victims. Anyone who can guess a prompt can
+//                          confirm it against the fingerprint.
 //
 // The salt is a secret and must never reach a browser. The browser-side
 // analogue — device fingerprints — is salted with the PUBLISHABLE site key
@@ -22,36 +23,43 @@ export const MIN_SALT_LENGTH = 32;
 
 export interface FingerprintOptions {
   /**
-   * Master switch. When false or absent, prompt text is never read and never
-   * hashed — the SDK does not touch it.
+   * Set to `false` to switch prompt fingerprinting off. Otherwise the client
+   * fingerprints whenever a call supplies `prompt_text_to_fingerprint`: with
+   * the unsalted block by default, or the salted one when a salt is
+   * configured. `true` additionally warns about misconfiguration.
    */
-  enabled: boolean;
+  enabled?: boolean;
   /**
-   * Secret tenant salt. Defaults to `process.env.VECTORAL_FINGERPRINT_SALT`.
-   * Treat it like a signing key: 128+ bits, out of source control, rotated
-   * deliberately.
+   * Optional secret salt. Defaults to `process.env.VECTORAL_FINGERPRINT_SALT`.
+   * With it the client sends the salted block, which nobody can confirm a
+   * guessed prompt against without the salt. Treat it like a signing key:
+   * 128+ bits, out of source control, rotated deliberately.
    */
   salt?: string;
   /**
-   * Generation id for `salt`, e.g. `s_2026_09`. Sent alongside every
-   * fingerprint so the server knows which generation a value belongs to and
-   * never compares across a rotation. Defaults to
-   * `process.env.VECTORAL_FINGERPRINT_SALT_ID`.
+   * Your own name for the era of `salt`, e.g. `acme-2026-09`. Sent as
+   * `salt_id` so the server never compares across a rotation. Required with
+   * `salt`. Defaults to `process.env.VECTORAL_FINGERPRINT_SALT_ID`.
    */
   saltId?: string;
   /**
-   * Additionally compute an UNSALTED fingerprint, comparable across all
-   * Vectoral customers who opted in. Requires `enabled`. Opting in
-   * acknowledges the reduced confidentiality of that tier.
+   * Salted mode only: also send the unsalted global SimHash, comparable across
+   * all Vectoral customers who opt in. Reduces the confidentiality of that
+   * one field.
    */
   shareGlobal?: boolean;
 }
 
-/** Resolved config. `null` means fingerprinting is inert for this client. */
+/**
+ * Resolved config. `null` means fingerprinting is off for this client. Without
+ * `salt` and `saltId` the client sends the unsalted block.
+ */
 export interface ResolvedFingerprintConfig {
-  salt: string;
-  saltId: string;
+  salt?: string;
+  saltId?: string;
   shareGlobal: boolean;
+  /** Warn once when a call supplies no text (only when `enabled: true` was set). */
+  warnOnMissingText: boolean;
 }
 
 export interface ResolveResult {
@@ -78,36 +86,38 @@ const PLACEHOLDER_SALTS = new Set([
 /**
  * Resolve fingerprinting config from explicit options and the environment.
  *
- * Fails OPEN by design: a missing or unusable salt disables fingerprinting with
- * a warning rather than throwing. Customer traffic must never block on
- * fingerprint configuration — a score request without a fingerprint is merely
- * less informed, while a constructor that throws in production is an outage.
+ * Fails OPEN by design: a problem with the config never throws. A salt that was
+ * supplied but is unusable (missing `saltId`, placeholder, too short) turns
+ * fingerprinting off with a warning, because quietly sending the unsalted
+ * block would drop the confidentiality that caller asked for. No salt at all
+ * means the unsalted block.
  *
- * The one exception is `shareGlobal` without `enabled`, which is a
- * contradiction in the caller's intent rather than a missing value, so it
- * throws at construction time.
+ * The one exception is `shareGlobal` with `enabled: false`, which contradicts
+ * itself, so it throws at construction time.
  */
 export function resolveFingerprintConfig(
   opts: FingerprintOptions | undefined,
 ): ResolveResult {
   const warnings: string[] = [];
-  if (!opts?.enabled) {
-    if (opts?.shareGlobal) {
+  if (opts?.enabled === false) {
+    if (opts.shareGlobal) {
       throw new VectoralConfigError(
-        "fingerprint.shareGlobal requires fingerprint.enabled: true",
+        "fingerprint.shareGlobal contradicts fingerprint.enabled: false",
       );
     }
     return { config: null, warnings };
   }
 
-  const salt = opts.salt ?? env("VECTORAL_FINGERPRINT_SALT");
-  const saltId = opts.saltId ?? env("VECTORAL_FINGERPRINT_SALT_ID");
+  const salt = opts?.salt ?? env("VECTORAL_FINGERPRINT_SALT");
+  const saltId = opts?.saltId ?? env("VECTORAL_FINGERPRINT_SALT_ID");
 
+  if (!salt && !saltId) {
+    return { config: { shareGlobal: false, warnOnMissingText: opts?.enabled === true }, warnings };
+  }
   if (!salt || !saltId) {
     warnings.push(
-      "fingerprint.enabled is set but salt/saltId are missing (pass them, or set " +
-        "VECTORAL_FINGERPRINT_SALT and VECTORAL_FINGERPRINT_SALT_ID) — " +
-        "prompt fingerprinting is disabled",
+      "fingerprint salt and saltId must be set together (or neither, for the " +
+        "unsalted default). Prompt fingerprinting is disabled",
     );
     return { config: null, warnings };
   }
@@ -128,7 +138,12 @@ export function resolveFingerprintConfig(
   }
 
   return {
-    config: { salt, saltId, shareGlobal: opts.shareGlobal ?? false },
+    config: {
+      salt,
+      saltId,
+      shareGlobal: opts?.shareGlobal ?? false,
+      warnOnMissingText: opts?.enabled === true,
+    },
     warnings,
   };
 }

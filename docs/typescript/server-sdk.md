@@ -20,16 +20,16 @@ const vectoral = new Vectoral({ apiKey: process.env.VECTORAL_API_KEY });
 | `failOpen` | `true` | Scoring calls degrade instead of throwing |
 | `fetch` | global `fetch` | Any `(url, init) => Promise<Response>` |
 | `headers` | `{}` | Merged into every request |
-| `fingerprint` | off | Prompt fingerprinting; see [salts](../concepts/salts.md) |
+| `fingerprint` | unsalted block | `{ salt, saltId }` for the salted block, `{ enabled: false }` to switch off; see [salts](../concepts/salts.md) |
 | `onError` | none | `(err, context)` for every fail-open failure. Wire this up |
 | `onWarning` | `console.warn` | Non-fatal configuration problems |
 
 Throws `VectoralConfigError` for a missing credential, both credentials, no
-`fetch`, or `fingerprint.shareGlobal` without `enabled`. Everything else about
-fingerprint configuration warns and disables rather than throwing.
+`fetch`, or `fingerprint.shareGlobal` together with `enabled: false`. Everything
+else about fingerprint configuration warns and disables rather than throwing.
 
-`vectoral.fingerprintingActive` reports whether prompt fingerprinting resolved to
-a usable salt.
+`vectoral.fingerprintingActive` reports whether prompt fingerprinting is on. It
+is true by default and false after `enabled: false` or a rejected salt.
 
 ## `vectoral.registrations`
 
@@ -99,8 +99,10 @@ automated traffic is lifted to at least medium whatever it scored), `reasons`,
 `baseline_ready`, `shadow_mode`, `deep_mode_active`, and on a fail-open failure
 `degraded: true`.
 
-`request.prompt_text_to_fingerprint` is **always stripped from the wire**, with
-or without fingerprinting configured, and your request object is never mutated.
+`request.prompt_text_to_fingerprint` is **always stripped from the wire**, in
+either mode and with fingerprinting off, and your request object is never
+mutated. Pass it and the SDK attaches the unsalted `prompt_fingerprint` block
+with no other configuration; add a salt to get the salted block instead.
 
 ### `.postCall(event) → Promise<OkResponse>`
 
@@ -192,9 +194,23 @@ script, never at process start. See [salts](../concepts/salts.md).
 ## Low-level fingerprinting
 
 ```ts
-import { computeFingerprint, conversationKey } from "@vectoral-labs/sdk";
+import { promptFingerprintBlock } from "@vectoral-labs/sdk";
+
+// Unsalted (default): the block to put in request.prompt_fingerprint.
+const prompt_fingerprint = promptFingerprintBlock(promptText);
+
+// Salted: pass your own salt and the name of its era.
+const salted = promptFingerprintBlock(promptText, { salt, saltId: "acme-2026-09" });
 ```
 
-Exported for integrations that precompute fingerprints (a proxy, a batch
+`promptFingerprintBlock(text, opts?)` returns the wire block, or `undefined`
+when the text is under the 8-token floor. Without `salt` it is the unsalted
+block (`salt_id` `vectoral:unsalted-v1`, `simhash_global` equal to `simhash`, no
+`conversation_key`). With `{ salt, saltId }` it is the salted block, with a
+`conversation_key` and no `simhash_global` unless you pass `shareGlobal`.
+
+Use it for integrations that precompute fingerprints (a proxy, a batch
 importer) and attach `request.prompt_fingerprint` themselves. Most callers
 should use `prompt_text_to_fingerprint` and let the SDK do it.
+`computeUnsaltedFingerprint(text)`, `computeFingerprint(text, salt, opts)` and
+`conversationKey(text, salt)` are the lower-level pieces.

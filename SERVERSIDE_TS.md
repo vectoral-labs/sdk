@@ -49,8 +49,8 @@ credentials, or no `fetch`.
 | --- | --- |
 | `VECTORAL_API_KEY` | Secret API key (`vg_live_…`) |
 | `VECTORAL_BASE_URL` | Your deployment's API base URL; defaults to the hosted `https://api.vectoral.cloud` |
-| `VECTORAL_FINGERPRINT_SALT` | Secret tenant salt for prompt fingerprinting |
-| `VECTORAL_FINGERPRINT_SALT_ID` | Generation label for that salt, e.g. `s_2026_09` |
+| `VECTORAL_FINGERPRINT_SALT` | Optional secret salt for prompt fingerprints (without it the unsalted block is sent) |
+| `VECTORAL_FINGERPRINT_SALT_ID` | Your name for that salt's era, e.g. `acme-2026-09`; required with the salt |
 
 The SDK wraps the same endpoints as [`SERVERSIDE_API.md`](SERVERSIDE_API.md) —
 `registrations.score()`, `inference.score()`, `inference.postCall()`,
@@ -91,4 +91,4 @@ exception** — it never retries, even with an `event_id`.
 - [Registration screening](docs/concepts/registration-screening.md) — scoring a signup before the account exists
 - [Recipe: signup flow](docs/typescript/recipes/signup-flow.md) — browser through to label
 - [Recipe: inference flow](docs/typescript/recipes/inference-flow.md)
-- [Salts](docs/concepts/salts.md) — read before enabling prompt fingerprinting
+- [Salts](docs/concepts/salts.md): unsalted by default, salted if you want it

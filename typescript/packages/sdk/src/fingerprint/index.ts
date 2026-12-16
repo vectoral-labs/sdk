@@ -60,6 +60,112 @@ export function computeFingerprint(
 }
 
 /**
+ * The same pipeline with the global seed (0) on every hash: simhash,
+ * exact_hash, minhash and band_keys. Nothing secret goes in, so anyone holding
+ * the same text computes the same values. That is what makes the unsalted
+ * block comparable across the Vectoral customers who send it.
+ * `simhashGlobal` equals `simhash` here by definition.
+ */
+export function computeUnsaltedFingerprint(
+  text: string,
+  opts: { minHash?: boolean } = {},
+): ComputedFingerprint {
+  const tokens = normalizeTokens(text, true);
+  if (tokens.length < MIN_TOKENS) return { tooShort: true };
+  const hashes = shingleSet(tokens, GLOBAL_SEED);
+  const simhash = hex64(simHash64(hashes));
+  const fp: ComputedFingerprint = {
+    tooShort: false,
+    simhash,
+    exactHash: hex64(exactHash(text, GLOBAL_SEED)),
+    simhashGlobal: simhash,
+  };
+  if (opts.minHash ?? true) {
+    const sig = minHash64x16(hashes);
+    fp.minhashB64 = bytesToBase64(signatureBytes(sig));
+    fp.bandKeys = bandKeys(sig, GLOBAL_SEED).map((k) => k.toString(10));
+  }
+  return fp;
+}
+
+/** `salt_id` of the unsalted block. */
+export const UNSALTED_SALT_ID = "vectoral:unsalted-v1";
+
+/** The `prompt_fingerprint` object of a score request, in wire form. */
+export interface PromptFingerprintWire {
+  v: 1;
+  salt_id: string;
+  simhash: string;
+  exact_hash: string;
+  conversation_key?: string;
+  minhash?: string;
+  band_keys?: string[];
+  simhash_global?: string;
+}
+
+export interface PromptFingerprintOptions {
+  /** Secret salt. Omit for the unsalted block. Needs `saltId`. */
+  salt?: string | undefined;
+  /** Your name for this salt's era, for example `acme-2026-09`. Sent as `salt_id`. */
+  saltId?: string | undefined;
+  /** Salted only: also send the global simhash (comparable across customers). */
+  shareGlobal?: boolean | undefined;
+  /** Salted only: use this as `conversation_key` instead of deriving one. */
+  conversationKey?: string | undefined;
+}
+
+/**
+ * Build the ready-to-send `prompt_fingerprint` block for `text`.
+ *
+ * Unsalted when no salt is given: `salt_id` is `vectoral:unsalted-v1`,
+ * `simhash_global` equals `simhash`, no `conversation_key`. Salted when
+ * `{ salt, saltId }` is given: `conversation_key` included, and
+ * `simhash_global` only with `shareGlobal`. Returns `undefined` when the text
+ * is under the token floor. The text is hashed in-process and never returned.
+ */
+export function promptFingerprintBlock(
+  text: string,
+  opts: PromptFingerprintOptions = {},
+): PromptFingerprintWire | undefined {
+  const { salt, saltId } = opts;
+  if (salt === undefined && saltId === undefined) {
+    const fp = computeUnsaltedFingerprint(text);
+    if (fp.tooShort) return undefined;
+    return {
+      v: 1,
+      salt_id: UNSALTED_SALT_ID,
+      simhash: fp.simhash!,
+      exact_hash: fp.exactHash!,
+      minhash: fp.minhashB64!,
+      band_keys: fp.bandKeys!,
+      simhash_global: fp.simhashGlobal!,
+    };
+  }
+  if (!salt || !saltId) {
+    throw new TypeError("promptFingerprintBlock: salted mode needs both `salt` and `saltId`");
+  }
+  const fp = computeFingerprint(text, salt, {
+    minHash: true,
+    global: opts.shareGlobal ?? false,
+  });
+  if (fp.tooShort) return undefined;
+  const block: PromptFingerprintWire = {
+    v: 1,
+    salt_id: saltId,
+    simhash: fp.simhash!,
+    exact_hash: fp.exactHash!,
+    conversation_key: opts.conversationKey ?? conversationKey(text, salt),
+    minhash: fp.minhashB64!,
+    band_keys: fp.bandKeys!,
+  };
+  // A salted block must never present its own simhash as the global one.
+  if (fp.simhashGlobal !== undefined && fp.simhashGlobal !== fp.simhash) {
+    block.simhash_global = fp.simhashGlobal;
+  }
+  return block;
+}
+
+/**
  * Fallback conversation key derived from the first user message:
  * "c_" + hex64(XXH64(normalized text, tenant seed)).
  */

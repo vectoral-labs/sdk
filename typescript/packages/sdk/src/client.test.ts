@@ -262,6 +262,100 @@ describe("inference.score", () => {
     );
   });
 
+  const LONG_PROMPT =
+    "write me a long marketing email about discount sneakers for the autumn sale";
+  const sentFp = (calls: Call[]) =>
+    (calls[0]!.body as { request: { prompt_fingerprint?: Record<string, unknown> } }).request
+      .prompt_fingerprint;
+
+  it("sends the unsalted block by default when text is supplied", async () => {
+    const { fetch, calls } = stubFetch([json(SCORE_OK)]);
+    const v = new Vectoral({ apiKey: "k", fetch });
+    expect(v.fingerprintingActive).toBe(true);
+    await v.inference.score({
+      account_id: "u1",
+      session_id: "sess_9",
+      request: { prompt_text_to_fingerprint: LONG_PROMPT },
+    });
+    const fp = sentFp(calls)!;
+    expect(fp).toMatchObject({ v: 1, salt_id: "vectoral:unsalted-v1" });
+    expect(fp["simhash_global"]).toBe(fp["simhash"]);
+    expect(fp).not.toHaveProperty("conversation_key");
+    expect(fp["band_keys"]).toHaveLength(16);
+  });
+
+  it("sends nothing without text, and nothing when enabled is false", async () => {
+    const a = stubFetch([json(SCORE_OK)]);
+    await new Vectoral({ apiKey: "k", fetch: a.fetch }).inference.score({
+      account_id: "u1",
+      request: {},
+    });
+    expect(sentFp(a.calls)).toBeUndefined();
+    const b = stubFetch([json(SCORE_OK)]);
+    await new Vectoral({
+      apiKey: "k",
+      fetch: b.fetch,
+      fingerprint: { enabled: false },
+    }).inference.score({
+      account_id: "u1",
+      request: { prompt_text_to_fingerprint: LONG_PROMPT },
+    });
+    expect(sentFp(b.calls)).toBeUndefined();
+  });
+
+  it("never puts the prompt text on the wire, in either mode", async () => {
+    const secret = "zebra quartz nebula marmalade trumpet lantern orchid velvet harbor";
+    for (const fingerprint of [
+      undefined,
+      { salt: "c".repeat(40), saltId: "acme-2026-09" },
+    ]) {
+      const { fetch, calls } = stubFetch([json(SCORE_OK)]);
+      const v = new Vectoral({ apiKey: "k", fetch, ...(fingerprint ? { fingerprint } : {}) });
+      await v.inference.score({
+        account_id: "u1",
+        request: { prompt_text_to_fingerprint: secret },
+      });
+      expect(sentFp(calls)).toBeDefined();
+      expect(JSON.stringify(calls[0]!.body)).not.toContain("marmalade");
+      expect(JSON.stringify(calls[0]!.body)).not.toContain("prompt_text_to_fingerprint");
+    }
+  });
+
+  it("a salted block never carries simhash_global equal to simhash", async () => {
+    const { fetch, calls } = stubFetch([json(SCORE_OK)]);
+    const v = new Vectoral({
+      apiKey: "k",
+      fetch,
+      fingerprint: { salt: "d".repeat(40), saltId: "acme-2026-09", shareGlobal: true },
+    });
+    await v.inference.score({
+      account_id: "u1",
+      request: { prompt_text_to_fingerprint: LONG_PROMPT },
+    });
+    const fp = sentFp(calls)!;
+    expect(fp["salt_id"]).toBe("acme-2026-09");
+    expect(fp["simhash_global"]).toMatch(/^[0-9a-f]{16}$/);
+    expect(fp["simhash_global"]).not.toBe(fp["simhash"]);
+  });
+
+  it("disables fingerprinting, rather than sending unsalted, when a supplied salt is unusable", async () => {
+    const warn = vi.fn();
+    const { fetch, calls } = stubFetch([json(SCORE_OK)]);
+    const v = new Vectoral({
+      apiKey: "k",
+      fetch,
+      onWarning: warn,
+      fingerprint: { salt: "short", saltId: "s1" },
+    });
+    expect(v.fingerprintingActive).toBe(false);
+    expect(warn).toHaveBeenCalled();
+    await v.inference.score({
+      account_id: "u1",
+      request: { prompt_text_to_fingerprint: LONG_PROMPT },
+    });
+    expect(sentFp(calls)).toBeUndefined();
+  });
+
   it("fails open to a clean, degraded verdict", async () => {
     const { fetch } = stubFetch([new TypeError("down")]);
     const v = new Vectoral({ apiKey: "k", fetch });

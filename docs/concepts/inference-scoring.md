@@ -161,11 +161,11 @@ whether or not fingerprinting is configured — so the raw text is never in the
 body. Verify it on your own wire if you like.
 
 What is *not* unconditional is the fingerprint. One is computed and attached only
-when fingerprinting is configured, the call actually carries text, and that text
-clears the 8-token floor — below it there is not enough to hash stably, so
-nothing is sent rather than something noisy. The SDK warns once via `onWarning`
-in the first two cases, so a misconfiguration surfaces instead of looking like
-clean traffic. See [fingerprinting](fingerprinting.md).
+when the call actually carries text, fingerprinting has not been switched off
+(`fingerprint: { enabled: false }`), and that text clears the 8-token floor.
+Below the floor there is not enough to hash stably, so nothing is sent rather
+than something noisy. With no salt configured the block is unsalted; with a
+salt and `saltId` it is salted. See [fingerprinting](fingerprinting.md).
 
 ### `session_signals` has three states, not two
 
@@ -180,9 +180,9 @@ cannot, and do not fill it with zeros to look complete.
 
 ## Prompt fingerprinting
 
-Optional, off by default, and the reason a reseller farm running one prompt
-across a thousand accounts is visible at all. Prompt text never leaves your
-process:
+On by default whenever you pass the text, and the reason a reseller farm running
+one prompt across a thousand accounts is visible at all. Prompt text never leaves
+your process:
 
 ```ts
 request: { prompt_text_to_fingerprint: userPrompt }

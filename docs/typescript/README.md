@@ -36,8 +36,9 @@ const vectoral = new Vectoral({
   retries: 2,                             // only for calls with an event_id
   failOpen: true,                         // scoring calls degrade, never throw
   onError: (err, context) => logger.warn({ err, context }, "vectoral degraded"),
-  fingerprint: {                          // optional; see docs/concepts/salts.md
-    enabled: true,
+  // Optional salt for prompt fingerprints; without it the SDK sends the
+  // unsalted block. See docs/concepts/salts.md.
+  fingerprint: {
     salt: process.env.VECTORAL_FINGERPRINT_SALT,
     saltId: process.env.VECTORAL_FINGERPRINT_SALT_ID,
   },
@@ -53,8 +54,8 @@ Self-hosted deployments running in header auth mode pass `customerId` instead of
 | --- | --- |
 | `VECTORAL_API_KEY` | Secret API key (`vg_live_…`) |
 | `VECTORAL_BASE_URL` | Your deployment's API base URL; defaults to the hosted `https://api.vectoral.cloud` |
-| `VECTORAL_FINGERPRINT_SALT` | Secret tenant salt for prompt fingerprinting |
-| `VECTORAL_FINGERPRINT_SALT_ID` | Generation label for that salt, e.g. `s_2026_09` |
+| `VECTORAL_FINGERPRINT_SALT` | Optional secret salt for prompt fingerprints (without it the unsalted block is sent) |
+| `VECTORAL_FINGERPRINT_SALT_ID` | Your name for that salt's era, e.g. `acme-2026-09`; required with the salt |
 
 ## Browser, in three lines
 
