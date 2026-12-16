@@ -47,9 +47,10 @@ the project follows [Semantic Versioning](https://semver.org/) — with the usua
   mode.** If you write `enabled: true`, or pass `salt`/`saltId` keys or set the
   `VECTORAL_FINGERPRINT_SALT*` variables, and the salt or `saltId` ends up
   missing or empty (for example an unset environment variable in a deploy), the
-  client turns fingerprinting off and warns, as 0.2.0 did. It does not fall back
-  to the unsalted block. Remove the `fingerprint` config if you want the
-  unsalted block.
+  client turns fingerprinting off and warns, as 0.2.0 did. An `undefined` value
+  first falls back to the standard `VECTORAL_FINGERPRINT_SALT*` variable, as in
+  0.2.0. It never falls back to the unsalted block. For the unsalted block,
+  remove the `fingerprint` config and unset both standard variables.
 - `@vectoral-labs/sdk`: a `saltId` starting with the lowercase prefix `vectoral:` is reserved (the
   server drops those blocks). The client turns fingerprinting off with a warning
   and `promptFingerprintBlock` throws.

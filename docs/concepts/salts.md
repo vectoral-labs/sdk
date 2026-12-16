@@ -77,8 +77,12 @@ const salted = new Vectoral({
 The client reads those two variables whenever they are set, so a deploy that
 exports them is salted even if the code passes no `fingerprint` option. Writing
 `salt: process.env.X` yourself is only needed for a variable with another name.
-If you pass `salt` or `saltId` keys and the values are `undefined` or empty, the
-client treats that as a salted setup that failed and turns fingerprinting off.
+Each value you pass is resolved on its own: an `undefined` `salt` or `saltId`
+falls back to `VECTORAL_FINGERPRINT_SALT` or `VECTORAL_FINGERPRINT_SALT_ID`
+first, and only if that is also unset does the client treat the setup as failed
+and turn fingerprinting off. An empty string does not fall back; it is a failed
+setup straight away. So `{ salt: undefined, saltId: "local-era" }` uses the
+environment salt under the ID `local-era`.
 
 Prompt text never leaves your process. The SDK normalizes and hashes it
 in-process and sends only the digest. `request.prompt_text_to_fingerprint` is
@@ -138,9 +142,11 @@ and refuses a missing or empty `salt` or `saltId`, a `saltId` starting with
 placeholder (`changeme`, `test`, …). In every case it **disables fingerprinting
 with a warning rather than throwing**. It does not fall back to unsalted,
 because someone who asked for a salt wanted the confidentiality that comes with
-it. That includes `salt: process.env.MY_SALT` in a deploy where the variable is
-unset: fingerprinting is off and a warning says why. To send the unsalted block,
-remove the `fingerprint` config.
+it. That includes `salt: process.env.MY_SALT` in a deploy where that variable is
+unset and `VECTORAL_FINGERPRINT_SALT` is unset too: fingerprinting is off and a
+warning says why. If the standard variable is set, an `undefined` value falls
+back to it and the salted block is sent. To send the unsalted block, remove the
+`fingerprint` config and unset both standard variables.
 
 `promptFingerprintBlock(text, { salt, saltId })` follows the same rule with one
 difference: it throws instead of warning, and it accepts both values being

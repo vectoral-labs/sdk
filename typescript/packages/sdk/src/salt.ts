@@ -138,8 +138,8 @@ export function resolveFingerprintConfig(
     warnings.push(
       "fingerprint is set up for a salt but salt and saltId are not both set " +
         "(pass them, or set VECTORAL_FINGERPRINT_SALT and VECTORAL_FINGERPRINT_SALT_ID). " +
-        "Prompt fingerprinting is disabled. Remove the fingerprint config to send " +
-        "the unsalted block instead.",
+        "Prompt fingerprinting is disabled. For the unsalted block, remove the " +
+        "fingerprint config and unset both VECTORAL_FINGERPRINT_* variables.",
     );
     return { config: null, warnings };
   }

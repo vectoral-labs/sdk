@@ -92,7 +92,7 @@ from `prompt_text`, which is the Deep Mode field.
 
 | Component | What it catches |
 | --- | --- |
-| `exact_hash` | the same prompt text apart from case, runs of whitespace, Unicode form and digit values |
+| `exact_hash` | the same normalized text, with digits kept as written (so prompts that differ only in a number get different `exact_hash` values but the same `simhash`) |
 | `simhash` | near-identical prompts — reworded, renamed, lightly edited |
 | `minhash` + `band_keys` | efficient near-duplicate lookup at scale |
 | `conversation_key` | messages belonging to the same conversation (salted block only) |
