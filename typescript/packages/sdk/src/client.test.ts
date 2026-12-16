@@ -338,6 +338,42 @@ describe("inference.score", () => {
     expect(fp["simhash_global"]).not.toBe(fp["simhash"]);
   });
 
+  it("turns fingerprinting off with a warning when enabled:true resolves an empty salt", async () => {
+    const warn = vi.fn();
+    const { fetch, calls } = stubFetch([json(SCORE_OK)]);
+    const v = new Vectoral({
+      apiKey: "k",
+      fetch,
+      onWarning: warn,
+      fingerprint: { enabled: true, salt: process.env["NOPE_SALT"], saltId: process.env["NOPE_ID"] },
+    });
+    expect(v.fingerprintingActive).toBe(false);
+    expect(warn).toHaveBeenCalledOnce();
+    await v.inference.score({
+      account_id: "u1",
+      request: { prompt_text_to_fingerprint: LONG_PROMPT },
+    });
+    expect(sentFp(calls)).toBeUndefined();
+  });
+
+  it("turns fingerprinting off with a warning for a reserved vectoral: saltId", async () => {
+    const warn = vi.fn();
+    const { fetch, calls } = stubFetch([json(SCORE_OK)]);
+    const v = new Vectoral({
+      apiKey: "k",
+      fetch,
+      onWarning: warn,
+      fingerprint: { salt: "e".repeat(40), saltId: "vectoral:unsalted-v1" },
+    });
+    expect(v.fingerprintingActive).toBe(false);
+    expect(warn.mock.calls[0]![0]).toMatch(/vectoral:/);
+    await v.inference.score({
+      account_id: "u1",
+      request: { prompt_text_to_fingerprint: LONG_PROMPT },
+    });
+    expect(sentFp(calls)).toBeUndefined();
+  });
+
   it("disables fingerprinting, rather than sending unsalted, when a supplied salt is unusable", async () => {
     const warn = vi.fn();
     const { fetch, calls } = stubFetch([json(SCORE_OK)]);

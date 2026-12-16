@@ -30,15 +30,28 @@ the project follows [Semantic Versioning](https://semver.org/) — with the usua
 
 ### Changed
 
-- `@vectoral-labs/sdk`: **prompt fingerprinting now works without a salt.** When
-  a score call carries `request.prompt_text_to_fingerprint` and no salt is
-  configured, the client sends the unsalted block instead of nothing. A salt and
-  `saltId` still give the salted block, and `fingerprint: { enabled: false }`
-  turns the feature off. `fingerprint.enabled` is no longer required. A salt
-  that was supplied but is unusable (no `saltId`, a placeholder, under 32
-  characters) still disables fingerprinting with a warning. The prompt text
-  still never leaves the process. The salt is now described as an optional
-  upgrade that stops anyone who can guess a prompt from confirming it.
+- `@vectoral-labs/sdk`: **prompt fingerprinting is now on by default, and the
+  default block is unsalted (a change from 0.2.0).** In 0.2.0 a
+  client with no fingerprint config stripped `prompt_text_to_fingerprint` and
+  sent nothing. Now, when a score call carries that field and you have not
+  configured a salt, the client sends the unsalted `vectoral:unsalted-v1` block.
+  The prompt text still never leaves the process, but anyone who can guess a
+  prompt can confirm it against an unsalted fingerprint. To keep sending nothing,
+  set `fingerprint: { enabled: false }`, or stop passing
+  `prompt_text_to_fingerprint`. For a salted block, which nobody can confirm a guess
+  against without the salt, pass `fingerprint: { salt, saltId }`.
+  `fingerprint.enabled` is no longer required, and `vectoral.fingerprintingActive`
+  is now true by default.
+- `@vectoral-labs/sdk`: **`fingerprint: { enabled: true }` still means salted
+  mode.** If you write `enabled: true`, or pass `salt`/`saltId` keys or set the
+  `VECTORAL_FINGERPRINT_SALT*` variables, and the salt or `saltId` ends up
+  missing or empty (for example an unset environment variable in a deploy), the
+  client turns fingerprinting off and warns, as 0.2.0 did. It does not fall back
+  to the unsalted block. Remove the `fingerprint` config if you want the
+  unsalted block.
+- `@vectoral-labs/sdk`: a `saltId` starting with `vectoral:` is reserved (the
+  server drops those blocks). The client turns fingerprinting off with a warning
+  and `promptFingerprintBlock` throws.
 - **Minimum Node is now 20.** It was declared as 18, but the test toolchain
   never ran there: vitest 4 pulls in rolldown, which imports `styleText` from
   `node:util` — added in Node 20.12 and absent from every 18.x. Node 18 reached

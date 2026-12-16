@@ -56,6 +56,7 @@ export {
   promptFingerprintBlock,
   conversationKey,
   UNSALTED_SALT_ID,
+  RESERVED_SALT_ID_PREFIX,
 } from "./fingerprint/index.js";
 export type {
   ComputedFingerprint,

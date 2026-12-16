@@ -28,7 +28,14 @@ fi
 cp "$SRC/internal/fingerprint/testdata/test_vectors.json" "$DEST/testdata/test_vectors.json"
 # The public cross-language vectors (unsalted and salted); also published for
 # implementers in other languages.
-cp "$SRC/scripts/fingerprint-xlang/fingerprint-test-vectors.json" "$DEST/testdata/fingerprint-test-vectors.json"
+# This repo is public: strip any private-repo path from the description.
+sed 's#the Go reference (internal/fingerprint)#the normative Go implementation#' \
+  "$SRC/scripts/fingerprint-xlang/fingerprint-test-vectors.json" \
+  > "$DEST/testdata/fingerprint-test-vectors.json"
+if grep -q 'internal/' "$DEST/testdata/fingerprint-test-vectors.json"; then
+  echo "error: vectors still mention a private path; fix the source generator" >&2
+  exit 1
+fi
 cp "$SRC/internal/fingerprint/minhash_constants.json" "$DEST/testdata/canonical_minhash_constants.json"
 # The constants are imported by similarity.ts at runtime, and the copy under
 # testdata/ is what the parity test compares against — keep both in step.

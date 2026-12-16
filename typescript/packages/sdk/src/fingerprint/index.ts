@@ -3,6 +3,7 @@
 // (hex / base64 / decimal strings) so the client attaches them directly.
 
 import { hex64, utf8, bytesToBase64 } from "./encoding.js";
+import type { PromptFingerprintBlock } from "../resources/inference.js";
 import { xxh64 } from "./xxhash64.js";
 import { normalizeTokens, MIN_TOKENS } from "./normalize.js";
 import {
@@ -92,16 +93,10 @@ export function computeUnsaltedFingerprint(
 export const UNSALTED_SALT_ID = "vectoral:unsalted-v1";
 
 /** The `prompt_fingerprint` object of a score request, in wire form. */
-export interface PromptFingerprintWire {
-  v: 1;
-  salt_id: string;
-  simhash: string;
-  exact_hash: string;
-  conversation_key?: string;
-  minhash?: string;
-  band_keys?: string[];
-  simhash_global?: string;
-}
+export type PromptFingerprintWire = PromptFingerprintBlock;
+
+/** `salt_id` values starting with this prefix are reserved; the server drops them. */
+export const RESERVED_SALT_ID_PREFIX = "vectoral:";
 
 export interface PromptFingerprintOptions {
   /** Secret salt. Omit for the unsalted block. Needs `saltId`. */
@@ -110,7 +105,7 @@ export interface PromptFingerprintOptions {
   saltId?: string | undefined;
   /** Salted only: also send the global simhash (comparable across customers). */
   shareGlobal?: boolean | undefined;
-  /** Salted only: use this as `conversation_key` instead of deriving one. */
+  /** Salted only: use this as `conversation_key` instead of deriving one. Ignored when unsalted. */
   conversationKey?: string | undefined;
 }
 
@@ -122,6 +117,12 @@ export interface PromptFingerprintOptions {
  * `{ salt, saltId }` is given: `conversation_key` included, and
  * `simhash_global` only with `shareGlobal`. Returns `undefined` when the text
  * is under the token floor. The text is hashed in-process and never returned.
+ *
+ * Pass both `salt` and `saltId`, or neither (both `undefined` is "neither", so
+ * `{ salt: process.env.X, saltId: process.env.Y }` gives the unsalted block when
+ * both variables are unset). Anything else throws: one of the two missing, an
+ * empty string, or a `saltId` starting with `vectoral:`, which is reserved.
+ * This helper does not check salt strength; the client does.
  */
 export function promptFingerprintBlock(
   text: string,
@@ -142,7 +143,15 @@ export function promptFingerprintBlock(
     };
   }
   if (!salt || !saltId) {
-    throw new TypeError("promptFingerprintBlock: salted mode needs both `salt` and `saltId`");
+    throw new TypeError(
+      "promptFingerprintBlock: salted mode needs both a non-empty `salt` and `saltId` " +
+        "(pass neither for the unsalted block)",
+    );
+  }
+  if (saltId.toLowerCase().startsWith(RESERVED_SALT_ID_PREFIX)) {
+    throw new TypeError(
+      `promptFingerprintBlock: saltId must not start with "${RESERVED_SALT_ID_PREFIX}" (reserved)`,
+    );
   }
   const fp = computeFingerprint(text, salt, {
     minHash: true,
@@ -154,7 +163,7 @@ export function promptFingerprintBlock(
     salt_id: saltId,
     simhash: fp.simhash!,
     exact_hash: fp.exactHash!,
-    conversation_key: opts.conversationKey ?? conversationKey(text, salt),
+    conversation_key: opts.conversationKey || conversationKey(text, salt),
     minhash: fp.minhashB64!,
     band_keys: fp.bandKeys!,
   };

@@ -17,6 +17,7 @@
 // See docs/concepts/salts.md.
 
 import { VectoralConfigError } from "./errors.js";
+import { RESERVED_SALT_ID_PREFIX } from "./fingerprint/index.js";
 
 /** Minimum salt length we will accept. 32 hex chars = 128 bits. */
 export const MIN_SALT_LENGTH = 32;
@@ -26,7 +27,9 @@ export interface FingerprintOptions {
    * Set to `false` to switch prompt fingerprinting off. Otherwise the client
    * fingerprints whenever a call supplies `prompt_text_to_fingerprint`: with
    * the unsalted block by default, or the salted one when a salt is
-   * configured. `true` additionally warns about misconfiguration.
+   * configured. `true` declares that you mean salted mode, so a missing or
+   * empty salt or saltId turns fingerprinting off with a warning instead of
+   * sending the unsalted block. It also warns once when a call has no text.
    */
   enabled?: boolean;
   /**
@@ -35,13 +38,14 @@ export interface FingerprintOptions {
    * guessed prompt against without the salt. Treat it like a signing key:
    * 128+ bits, out of source control, rotated deliberately.
    */
-  salt?: string;
+  salt?: string | undefined;
   /**
-   * Your own name for the era of `salt`, e.g. `acme-2026-09`. Sent as
+   * Your own name for the era of `salt`, e.g. `acme-2026-09`. Must not start
+   * with `vectoral:`, which is reserved. Sent as
    * `salt_id` so the server never compares across a rotation. Required with
    * `salt`. Defaults to `process.env.VECTORAL_FINGERPRINT_SALT_ID`.
    */
-  saltId?: string;
+  saltId?: string | undefined;
   /**
    * Salted mode only: also send the unsalted global SimHash, comparable across
    * all Vectoral customers who opt in. Reduces the confidentiality of that
@@ -55,8 +59,8 @@ export interface FingerprintOptions {
  * `salt` and `saltId` the client sends the unsalted block.
  */
 export interface ResolvedFingerprintConfig {
-  salt?: string;
-  saltId?: string;
+  salt?: string | undefined;
+  saltId?: string | undefined;
   shareGlobal: boolean;
   /** Warn once when a call supplies no text (only when `enabled: true` was set). */
   warnOnMissingText: boolean;
@@ -86,11 +90,19 @@ const PLACEHOLDER_SALTS = new Set([
 /**
  * Resolve fingerprinting config from explicit options and the environment.
  *
- * Fails OPEN by design: a problem with the config never throws. A salt that was
- * supplied but is unusable (missing `saltId`, placeholder, too short) turns
- * fingerprinting off with a warning, because quietly sending the unsalted
- * block would drop the confidentiality that caller asked for. No salt at all
- * means the unsalted block.
+ * Fails OPEN by design: a problem with the config never throws. The unsalted
+ * block is sent only when the caller expressed no intent to use a salt: no
+ * `enabled: true`, no `salt`/`saltId` keys, and neither environment variable
+ * set. If the caller did express that intent (including a key whose value is
+ * `undefined` or empty, such as `salt: process.env.X` in a deploy where X is
+ * unset), a salt that is unusable (missing or empty salt or saltId, a reserved
+ * `vectoral:` saltId, a placeholder, too short) turns fingerprinting off with a
+ * warning. Quietly sending the unsalted block would drop the confidentiality
+ * that caller asked for.
+ *
+ * Changed from 0.2.0: with no `fingerprint` config at all the client now sends
+ * the unsalted block when a call supplies `prompt_text_to_fingerprint`. In
+ * 0.2.0 it sent nothing. Pass `fingerprint: { enabled: false }` to keep that.
  *
  * The one exception is `shareGlobal` with `enabled: false`, which contradicts
  * itself, so it throws at construction time.
@@ -108,16 +120,33 @@ export function resolveFingerprintConfig(
     return { config: null, warnings };
   }
 
-  const salt = opts?.salt ?? env("VECTORAL_FINGERPRINT_SALT");
-  const saltId = opts?.saltId ?? env("VECTORAL_FINGERPRINT_SALT_ID");
+  const envSalt = env("VECTORAL_FINGERPRINT_SALT");
+  const envSaltId = env("VECTORAL_FINGERPRINT_SALT_ID");
+  const salt = opts?.salt ?? envSalt;
+  const saltId = opts?.saltId ?? envSaltId;
 
-  if (!salt && !saltId) {
-    return { config: { shareGlobal: false, warnOnMissingText: opts?.enabled === true }, warnings };
+  const wantsSalt =
+    opts?.enabled === true ||
+    (opts !== undefined && ("salt" in opts || "saltId" in opts)) ||
+    envSalt !== undefined ||
+    envSaltId !== undefined;
+
+  if (!wantsSalt) {
+    return { config: { shareGlobal: false, warnOnMissingText: false }, warnings };
   }
   if (!salt || !saltId) {
     warnings.push(
-      "fingerprint salt and saltId must be set together (or neither, for the " +
-        "unsalted default). Prompt fingerprinting is disabled",
+      "fingerprint is set up for a salt but salt and saltId are not both set " +
+        "(pass them, or set VECTORAL_FINGERPRINT_SALT and VECTORAL_FINGERPRINT_SALT_ID). " +
+        "Prompt fingerprinting is disabled. Remove the fingerprint config to send " +
+        "the unsalted block instead.",
+    );
+    return { config: null, warnings };
+  }
+  if (saltId.toLowerCase().startsWith(RESERVED_SALT_ID_PREFIX)) {
+    warnings.push(
+      `fingerprint.saltId must not start with "${RESERVED_SALT_ID_PREFIX}" ` +
+        "(reserved; the server drops those blocks). Prompt fingerprinting is disabled.",
     );
     return { config: null, warnings };
   }

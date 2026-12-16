@@ -44,10 +44,36 @@ describe("resolveFingerprintConfig", () => {
     expect(warnings).toEqual([]);
   });
 
+  it("disables with a warning when enabled:true resolves no salt", () => {
+    for (const fp of [
+      { enabled: true },
+      { enabled: true, salt: undefined, saltId: undefined },
+      { salt: "", saltId: "" },
+      { salt: undefined, saltId: undefined },
+    ] as const) {
+      const { config, warnings } = resolveFingerprintConfig(fp);
+      expect(config).toBeNull();
+      expect(warnings[0]).toMatch(/Prompt fingerprinting is disabled/);
+    }
+  });
+
+  it("treats an env var set to empty as intent to use a salt", () => {
+    process.env.VECTORAL_FINGERPRINT_SALT = "";
+    expect(resolveFingerprintConfig(undefined).config).toBeNull();
+  });
+
+  it("rejects a reserved vectoral: saltId", () => {
+    for (const saltId of ["vectoral:unsalted-v1", "vectoral:foo", "Vectoral:x"]) {
+      const { config, warnings } = resolveFingerprintConfig({ salt: GOOD_SALT, saltId });
+      expect(config).toBeNull();
+      expect(warnings[0]).toMatch(/vectoral:/);
+    }
+  });
+
   it("disables with a warning when only one of salt and saltId is given", () => {
     const { config, warnings } = resolveFingerprintConfig({ salt: GOOD_SALT });
     expect(config).toBeNull();
-    expect(warnings[0]).toMatch(/together/);
+    expect(warnings[0]).toMatch(/not both set/);
   });
 
   it("rejects a short salt", () => {

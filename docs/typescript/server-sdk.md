@@ -20,7 +20,7 @@ const vectoral = new Vectoral({ apiKey: process.env.VECTORAL_API_KEY });
 | `failOpen` | `true` | Scoring calls degrade instead of throwing |
 | `fetch` | global `fetch` | Any `(url, init) => Promise<Response>` |
 | `headers` | `{}` | Merged into every request |
-| `fingerprint` | unsalted block | `{ salt, saltId }` for the salted block, `{ enabled: false }` to switch off; see [salts](../concepts/salts.md) |
+| `fingerprint` | unsalted block | `{ salt, saltId }` for the salted block, `{ enabled: false }` to switch off; `saltId` must not start with `vectoral:`; see [salts](../concepts/salts.md) |
 | `onError` | none | `(err, context)` for every fail-open failure. Wire this up |
 | `onWarning` | `console.warn` | Non-fatal configuration problems |
 
@@ -29,7 +29,8 @@ Throws `VectoralConfigError` for a missing credential, both credentials, no
 else about fingerprint configuration warns and disables rather than throwing.
 
 `vectoral.fingerprintingActive` reports whether prompt fingerprinting is on. It
-is true by default and false after `enabled: false` or a rejected salt.
+is true by default (unsalted counts) and false after `enabled: false` or a
+rejected salt configuration.
 
 ## `vectoral.registrations`
 
@@ -207,7 +208,9 @@ const salted = promptFingerprintBlock(promptText, { salt, saltId: "acme-2026-09"
 when the text is under the 8-token floor. Without `salt` it is the unsalted
 block (`salt_id` `vectoral:unsalted-v1`, `simhash_global` equal to `simhash`, no
 `conversation_key`). With `{ salt, saltId }` it is the salted block, with a
-`conversation_key` and no `simhash_global` unless you pass `shareGlobal`.
+`conversation_key` and no `simhash_global` unless you pass `shareGlobal`. It
+throws when only one of `salt` and `saltId` is set, when either is empty, or when
+`saltId` starts with the reserved `vectoral:` prefix.
 
 Use it for integrations that precompute fingerprints (a proxy, a batch
 importer) and attach `request.prompt_fingerprint` themselves. Most callers

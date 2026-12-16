@@ -120,12 +120,21 @@ contradicts itself, and ignoring it silently would hide the mistake.
 
 ## Validation, and why it warns instead of throwing
 
-No salt is a valid configuration: you get the unsalted block. A salt you did
-supply is checked, and the SDK refuses one that comes without a `saltId`, is
-shorter than 32 characters, or is a well-known placeholder (`changeme`,
-`test`, …). In every case it **disables fingerprinting with a warning rather
-than throwing**. It does not fall back to unsalted, because someone who set a
-salt wanted the confidentiality that comes with it.
+Leaving the `fingerprint` option out entirely is a valid configuration: you get
+the unsalted block. Once you signal that you want a salt (`enabled: true`, a
+`salt` or `saltId` key, or either environment variable set), the SDK checks it
+and refuses a missing or empty `salt` or `saltId`, a `saltId` starting with
+`vectoral:` (reserved), a salt shorter than 32 characters, or a well-known
+placeholder (`changeme`, `test`, …). In every case it **disables fingerprinting
+with a warning rather than throwing**. It does not fall back to unsalted,
+because someone who asked for a salt wanted the confidentiality that comes with
+it. That includes `salt: process.env.MY_SALT` in a deploy where the variable is
+unset: fingerprinting is off and a warning says why. To send the unsalted block,
+remove the `fingerprint` config.
+
+`promptFingerprintBlock(text, { salt, saltId })` follows the same rule with one
+difference: it throws instead of warning, and it accepts both values being
+`undefined` as "unsalted". It does not check salt length.
 
 That asymmetry is deliberate. Fingerprinting is an enhancement; a score request
 without one is merely less informed. A constructor that throws in production
