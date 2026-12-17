@@ -65,10 +65,10 @@ if (!emailDomain) {
       "There is no safe default. A reserved domain (example.com and friends) cannot\n" +
       "receive mail, so it trips email_infrastructure on every run and no signup can\n" +
       "produce a clean score — and after enough runs the domain also picks up\n" +
-      "disposable_email and email_reputation inside your tenant, which does take it\n" +
-      "out of tier 0. That decays on its own (seven days), but not inside the session\n" +
-      "you are testing in. Any other fixed default would put every reader's demo\n" +
-      "traffic on one domain, which is the same problem with a worse blast radius.",
+      "disposable_email and email_reputation inside your tenant, which can affect\n" +
+      "later results. Use a domain you control that can receive email. Any other fixed\n" +
+      "default would put every reader's demo traffic on one domain, which is the same\n" +
+      "problem with a worse blast radius.",
   );
   process.exit(1);
 }

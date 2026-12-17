@@ -10,7 +10,7 @@ const verdict = await vectoral.inference.score({
   request: { ip: req.ip, model_requested: "claude-opus-5" },
 });
 
-if (verdict.tier === "high") return refuse();
+if (verdict.blocked || verdict.action === "block") return refuse();
 
 const completion = await llm.complete(prompt);
 
@@ -40,7 +40,7 @@ with an `event_id`, or queue it — but do not swallow it.
 ```ts
 {
   score: 0.83,            // calibrated [0,1]; 0 = clean
-  tier: "high",           // medium at >=0.30, high at >=0.60
+  tier: "high",           // low, medium or high; use it for reporting
   reasons: ["machine_paced", "birth_cohort"],
   baseline_ready: true,
   shadow_mode: false,
@@ -66,10 +66,10 @@ without a version bump.
 
 ## Reasons
 
-`reasons` names up to three contributing factors from the scoring algorithm,
-most significant first, plus any operational codes — so a response can carry
-more than three. They are for your logs and for support conversations — **the
-field to act on is `tier`**.
+`reasons` names the contributing factors from the scoring algorithm, most
+significant first, plus any operational codes. They are for your logs and for support conversations. Log the
+full array; it can include operational codes. To decide whether to deny, use
+`action` and `blocked`, and log `tier` for review.
 
 **The set is open.** Reasons are produced by the scoring algorithm running
 server-side, which ships independently of the SDK, so a code you have never seen
@@ -155,10 +155,11 @@ will match a label that happens to share one, and blame the SDK for a leak that
 did not happen. Prefer stable internal labels, and never put user-supplied text
 in these fields.
 
-The prompt itself is the exception and the one that matters.
-`prompt_text_to_fingerprint` is **always** stripped before the request is built —
-whether or not fingerprinting is configured — so the raw text is never in the
-body. Verify it on your own wire if you like.
+The local fingerprint input is the exception that matters.
+`prompt_text_to_fingerprint` is **always** stripped before the request is built,
+whether or not fingerprinting is configured. An explicit `request.prompt_text`
+(Deep Mode) is not stripped and is sent as you set it. Verify it on your own wire
+if you like.
 
 What is *not* unconditional is the fingerprint. One is computed and attached only
 when the call actually carries text, fingerprinting has not been switched off
@@ -183,9 +184,9 @@ cannot, and do not fill it with zeros to look complete.
 
 ## Prompt fingerprinting
 
-On by default whenever you pass the text, and the reason a reseller farm running
-one prompt across a thousand accounts is visible at all. Prompt text never leaves
-your process:
+On by default for eligible `prompt_text_to_fingerprint` input. Pass the user's
+message in `request.prompt_text_to_fingerprint` to check for prompt reuse. The
+text never leaves your process:
 
 ```ts
 request: { prompt_text_to_fingerprint: userPrompt }

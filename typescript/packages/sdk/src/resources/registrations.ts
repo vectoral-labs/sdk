@@ -15,7 +15,7 @@ export interface RegistrationClientBlock {
   timezone?: string;
 }
 
-/** Per-field fill behaviour. `pasted` is the highest-value bit. */
+/** Per-field fill behaviour. Report `pasted` when your form measures it. */
 export interface RegistrationFormField {
   pasted?: boolean;
   keystrokes?: number;
@@ -57,8 +57,8 @@ export interface RegistrationRequest {
   declared_country?: string;
   user_agent?: string;
   /**
-   * Client-side device identifier. **The single highest-value optional field** —
-   * one device across many registrations is the strongest farm signal there is.
+   * Client-side device identifier. Send a stable one when you have it; it lets
+   * Vectoral associate signups from the same device.
    * `@vectoral-labs/browser`'s `deviceFingerprint()` produces one.
    */
   device_fingerprint?: string;

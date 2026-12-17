@@ -1,7 +1,6 @@
 # Recipe: the inference flow
 
-Score, call the model, report the cost. All three, or the scoring has nothing to
-work with.
+Score before inference and report actual usage after the model responds.
 
 ## The wrapper
 
@@ -55,7 +54,7 @@ export async function guardedCompletion(req: Request, prompt: string) {
       (r) => r === "account_blocked" || r.startsWith("spend_cap_exceeded"),
     );
     if (hardControl) throw new AbuseError(verdict.reasons);
-    if (verdict.tier === "high" && !verdict.shadow_mode) {
+    if (verdict.action === "block" && !verdict.shadow_mode) {
       throw new AbuseError(verdict.reasons);
     }
   } else {
@@ -63,8 +62,10 @@ export async function guardedCompletion(req: Request, prompt: string) {
     // warm-up guard below. Refuse it unconditionally.
     if (verdict.blocked) throw new AbuseError(verdict.reasons);
 
-    // Enforce the risk verdict only once you have left observe-only.
-    if (verdict.tier === "high" && verdict.baseline_ready && !verdict.degraded) {
+    // Enforce the policy decision only once you have left observe-only. Log
+    // `tier` for review. With no Action Policy, follow your organisation's
+    // approved enforcement policy instead.
+    if (verdict.action === "block" && verdict.baseline_ready && !verdict.degraded) {
       throw new AbuseError(verdict.reasons);
     }
   }

@@ -38,12 +38,12 @@ the project follows [Semantic Versioning](https://semver.org/) — with the usua
   client with no fingerprint config stripped `prompt_text_to_fingerprint` and
   sent nothing. Now, when a score call carries that field and you have not
   configured a salt, the client sends the unsalted `vectoral:unsalted-v1` block.
-  The prompt text still never leaves the process, but anyone who can guess a
-  prompt can confirm it against an unsalted fingerprint. To stop the client computing one,
-  set `fingerprint: { enabled: false }`, or stop passing
+  The prompt text still never leaves the process, but anyone with a guessed
+  prompt can compute the same unsalted hashes and compare them. To stop the
+  client computing one, set `fingerprint: { enabled: false }`, or stop passing
   `prompt_text_to_fingerprint`. A `request.prompt_fingerprint` you pass in
-  yourself is always sent as is, as in 0.2.0. For a salted block, which nobody can confirm a guess
-  against without the salt, pass `fingerprint: { salt, saltId }`.
+  yourself is always sent as is, as in 0.2.0. For a salted block, which makes a
+  guessed prompt harder to check, pass `fingerprint: { salt, saltId }`.
   `fingerprint.enabled` is no longer required, and `vectoral.fingerprintingActive`
   is now true by default.
 - `@vectoral-labs/sdk`: **`fingerprint: { enabled: true }` still means salted
@@ -54,9 +54,16 @@ the project follows [Semantic Versioning](https://semver.org/) — with the usua
   first falls back to the standard `VECTORAL_FINGERPRINT_SALT*` variable, as in
   0.2.0. It never falls back to the unsalted block. For the unsalted block,
   remove the `fingerprint` config and unset both standard variables.
-- `@vectoral-labs/sdk`: a `saltId` starting with the lowercase prefix `vectoral:` is reserved (the
-  server drops those blocks). The client turns fingerprinting off with a warning
-  and `promptFingerprintBlock` throws.
+- `@vectoral-labs/sdk`: the lowercase prefix `vectoral:` is reserved for salt
+  IDs. The server accepts `vectoral:unsalted-v1` only for the standard unsalted
+  block, so choose a different prefix for your own IDs. A `saltId` starting with
+  it turns the client's fingerprinting off with a warning, and
+  `promptFingerprintBlock` throws.
+- `@vectoral-labs/sdk`: `suggestSaltId()` now ends in a random suffix
+  (`s_2026_09_3fa1`). Vectoral groups fingerprints by salt ID, so two salts made
+  in the same month need different IDs.
+- `@vectoral-labs/sdk`: `ScoreResponse` now types `action`, `action_reason` and
+  `policy_action`.
 - **Minimum Node is now 20.** It was declared as 18, but the test toolchain
   never ran there: vitest 4 pulls in rolldown, which imports `styleText` from
   `node:util` — added in Node 20.12 and absent from every 18.x. Node 18 reached

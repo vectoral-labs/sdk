@@ -49,7 +49,7 @@ credentials, or no `fetch`.
 | --- | --- |
 | `VECTORAL_API_KEY` | Secret API key (`vg_live_…`) |
 | `VECTORAL_BASE_URL` | Your deployment's API base URL; defaults to the hosted `https://api.vectoral.cloud` |
-| `VECTORAL_FINGERPRINT_SALT` | Optional secret salt for prompt fingerprints (without it the unsalted block is sent) |
+| `VECTORAL_FINGERPRINT_SALT` | Optional secret salt. Leave both salt variables unset for the unsalted default; set both to use a salt. An incomplete pair turns automatic fingerprinting off with a warning |
 | `VECTORAL_FINGERPRINT_SALT_ID` | Your name for that salt's era, e.g. `acme-2026-09`; required with the salt |
 
 The SDK wraps the same endpoints as [`SERVERSIDE_API.md`](SERVERSIDE_API.md) —

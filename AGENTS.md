@@ -25,10 +25,9 @@ Written for customers, and readable by anyone. Before you commit:
 
 - **No paths into the private server repo.** `internal/foo/bar.go` means nothing
   to a reader who cannot open it — a dangling reference is a dead end for them
-  and a disclosure for us. Say "the normative Go implementation" instead. The one
-  exception is `scripts/sync-fingerprint-vectors.sh`, where the paths are
-  functional rather than documentary, and which says out loud that it is
-  maintainers-only.
+  and a disclosure for us. Say "the normative Go implementation" instead.
+  `scripts/sync-fingerprint-vectors.sh` takes an export directory of the public
+  fixtures, so it names no private path either.
 - **No internal names** — ticket references, algorithm names, branch names,
   design-doc paths, infrastructure, or another customer's identity or scale.
 - **History is forever.** `refs/pull/N/head` is created per pull request and

@@ -51,10 +51,11 @@ The response is one fused verdict over the request and account signals:
 }
 ```
 
-`score` is calibrated `[0,1]`; `tier` bands it (`medium` at `>=0.30`, `high` at
-`>=0.60`, and not a pure function of `score` — automated traffic is lifted to at
-least `medium` whatever it scored). **`tier` is the field to act on.** `reasons`
-is an open set for your logs and support conversations — never write an
+`score` is calibrated `[0,1]`; `tier` is `low`, `medium` or `high`, and cannot be
+recomputed from `score`. Use the returned `tier` for reporting. To decide whether
+to deny a request, use `action` (when your organisation has an Action Policy) and
+`blocked`. `reasons` is an open set for your logs and support conversations:
+log the full array, which can include operational codes, and never write an
 exhaustive `switch` over it.
 
 ## Step 2 — Log the verdict, do not block yet
@@ -63,15 +64,16 @@ Ship in **log-only** mode first: log `score`, `tier`, and `reasons` alongside th
 request, then call the LLM as normal. New accounts start in a warm-up window
 where `shadow_mode` is `true` and `baseline_ready` is `false`, so blocking on the
 score would hit real users. Once you have watched real traffic and
-`baseline_ready` is `true`, add enforcement — for example reject `tier: "high"`
-before paying for inference.
+`baseline_ready` is `true`, add enforcement: for a fresh verdict, deny the
+request when `action` is `block` or `blocked` is `true`, and log `tier` for
+review. If your organisation has no Action Policy, follow its approved
+enforcement policy.
 
 **One exception.** If `blocked` is `true`, a human manually blocked the account or
-a spend cap tripped: the tier is already forced to `high` and the score to `1.0`.
-Honour it immediately — reject without calling the LLM. Check `blocked` **on its
-own**, before the risk branch: the usual guard also requires `baseline_ready`,
-which is `false` throughout warm-up, so a combined condition lets a blocked
-account straight through.
+a spend cap tripped. Honour it immediately and reject without calling the LLM.
+Check `blocked` **on its own**, before any risk branch: a guard that also
+requires `baseline_ready` is `false` throughout warm-up, so a combined condition
+lets a blocked account straight through.
 
 ## Step 3 — Report usage after the call
 
@@ -143,7 +145,7 @@ most importantly **account farms sharing one script**. Add these where you can:
 | `request.prompt_fingerprint` | prompt repetition, known-bad templates |
 | `request.prompt_fingerprint.minhash` and `.band_keys` | **account farms sharing one script** |
 | `account.context.plan_type`, `has_payment_method` | account risk |
-| `model` on the post-call event | reseller model mix |
+| `model` on the post-call event | model mix per account |
 
 `session_signals` has three states: omitting the block skips session signals
 entirely, while sending it (even `{}`) makes them participate, and
@@ -153,8 +155,8 @@ data". Send it when you can measure it, omit it when you cannot.
 `prompt_fingerprint` is computed **in your process** from the prompt text; we
 never receive the prompt itself. `minhash` and `band_keys` are optional inside
 that block, but they go together: send both or neither, because a block with
-only one of them is dropped. Skipping both leaves cross-account reuse
-undetectable, so send them. `band_keys` is 16 signed 64-bit integers written as
+only one of them is dropped. Send `band_keys` together with `minhash` to help
+find similar prompts across accounts. `band_keys` is 16 signed 64-bit integers written as
 decimal strings, and `minhash` is the base64 of 128 bytes.
 
 The default block is **unsalted**: every hash uses the same fixed seed,
@@ -164,12 +166,14 @@ an optional upgrade that stops anyone who can guess a prompt from confirming it
 against the fingerprint. A salted block has no `simhash_global` unless you share
 it deliberately, and must never send one equal to its `simhash`.
 
-Both kinds carry a `conversation_key`, so the turns of one chat are not read as
-the same prompt repeated. Send your own conversation or session id when you have
-one. Otherwise derive it from the first user message: `c_` plus 16 hex digits of
-the XXH64 of the normalized tokens joined by single spaces, seeded with 0 when
-unsalted and with the salt's seed when salted.
-Vectoral never generates or stores your salt.
+Fingerprint the user-authored messages of the request in order, leaving out
+system and assistant turns. Both kinds of block carry a `conversation_key` of at
+most 256 UTF-8 bytes, so the turns of one chat are not read as the same prompt
+repeated. Use the same conversation ID for every turn, in either mode. If you
+have no ID, derive the key from the normalized first user message: `c_` plus 16
+hex digits of the XXH64 of the normalized tokens joined by single spaces, seeded
+with 0 when unsalted and with the salt's seed when salted. Vectoral never
+generates or stores your salt.
 
 In TypeScript, `promptFingerprintBlock(text)` from `@vectoral-labs/sdk` builds
 the block in one call (see [`SERVERSIDE_TS.md`](SERVERSIDE_TS.md)). In any other
@@ -177,11 +181,12 @@ language, follow the recipe at
 <https://docs.vectoral.com/integration/prompt-fingerprints> and check your
 output against the published test vectors,
 [`fingerprint-test-vectors.json`](typescript/packages/sdk/src/fingerprint/testdata/fingerprint-test-vectors.json),
-which cover both modes. A wrong fingerprint raises no error; it just never matches anything.
+which cover both modes. A malformed block can be dropped while the score call still succeeds, so check your output against the public vectors.
 
 Do **not** implement `request.prompt_text` on your own judgement: it sends actual
-prompt content to Vectoral and unlocks nothing the fingerprint does not. The
-fingerprint is the privacy-preserving equivalent.
+prompt content to Vectoral. Use the fingerprint for prompt reuse checks. The SDK
+strips only the local input `request.prompt_text_to_fingerprint`; an explicit
+`request.prompt_text` is sent as you set it.
 
 **If you cannot send raw client IPs,** send `ip_hash` instead — a one-way token
 you compute with your own key — alongside `asn` and `ip_country` for coarse
@@ -341,4 +346,4 @@ so it fits an API-path project.
 
 - [Inference scoring](docs/concepts/inference-scoring.md) — the score → call → telemetry loop
 - [Registration screening](docs/concepts/registration-screening.md) — scoring a signup before the account exists
-- [Salts](docs/concepts/salts.md): unsalted by default, salted if you want it
+- [Salts](docs/concepts/salts.md): choosing a salt, or the unsalted default

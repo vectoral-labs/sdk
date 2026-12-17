@@ -52,7 +52,7 @@ Self-hosted deployments running in header auth mode pass `customerId` instead of
 | --- | --- |
 | `VECTORAL_API_KEY` | Secret API key (`vg_live_…`) |
 | `VECTORAL_BASE_URL` | Your deployment's API base URL; defaults to the hosted `https://api.vectoral.cloud` |
-| `VECTORAL_FINGERPRINT_SALT` | Optional secret salt for prompt fingerprints (without it the unsalted block is sent) |
+| `VECTORAL_FINGERPRINT_SALT` | Optional secret salt. Leave both salt variables unset for the unsalted default; set both to use a salt. An incomplete pair turns automatic fingerprinting off with a warning |
 | `VECTORAL_FINGERPRINT_SALT_ID` | Your name for that salt's era, e.g. `acme-2026-09`; required with the salt |
 
 ## Browser, in three lines
@@ -82,4 +82,4 @@ it into the score call, where the IP it observed is added.
 - [Browser SDK reference](browser-sdk.md)
 - [Recipe: signup flow](recipes/signup-flow.md) — browser through to label
 - [Recipe: inference flow](recipes/inference-flow.md)
-- [Salts](../concepts/salts.md) — read before enabling prompt fingerprinting
+- [Salts](../concepts/salts.md): choosing a salt, or switching fingerprinting off

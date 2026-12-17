@@ -1,17 +1,18 @@
 # Salts
 
 A fingerprint is a one-way digest of something identifying — a browser's
-configuration, a prompt's wording. The salt decides **who can compare two
-fingerprints**. That is the only thing it does, and getting it wrong is either a
-privacy leak or a detector that cannot detect.
+configuration, a prompt's wording. The salt decides **who can compute a
+matching fingerprint from text**. That is the only thing it does. Vectoral
+compares fingerprints made with the same salt, so a private salt keeps someone
+who guesses a prompt from simply recomputing your salted hashes.
 
 There are three tiers, and the SDK uses a different one in each place.
 
-| Tier | Salt | Who can compare | Used for |
+| Tier | Salt | Who can compute a matching fingerprint from text | Used for |
 | --- | --- | --- | --- |
-| Scoped | publishable site key (`pk_live_…`) | you, and Vectoral on your behalf | device fingerprints, in the browser |
-| Unsalted (default) | none | every customer who sends the unsalted block | prompt fingerprints, on your server |
-| Confidential (optional) | secret salt you generate | you only | prompt fingerprints, on your server |
+| Scoped | publishable site key (`pk_live_…`) | anyone who has your site key | device fingerprints, in the browser |
+| Unsalted (default) | none | anyone | prompt fingerprints, on your server |
+| Private (optional) | secret salt you generate | someone with your salt | prompt fingerprints, on your server |
 
 ## Why the browser gets a publishable salt
 
@@ -42,20 +43,20 @@ const { fingerprint } = await deviceFingerprint({ siteKey: "pk_live_abc" });
 The SDK sends the unsalted prompt fingerprint unless you give it a salt. Every
 hash is seeded with the same fixed value, the block's `salt_id` is
 `vectoral:unsalted-v1`, and `simhash_global` equals `simhash`. Because nothing
-secret goes in, the same prompt gives the same fingerprint for every customer
-who sends this block. That is how Vectoral can see one script running against
-several victims.
+secret goes in, the same prompt gives the same unsalted hashes for every
+customer, and anyone can reproduce them. Vectoral scopes prompt comparisons to
+your organisation.
 
 The cost is that anyone who can guess a prompt can compute its fingerprint and
 confirm the guess. Prompts are user-written text, and the space of plausible
 ones is small, so a fingerprint of "write a cover letter for a marketing role"
 is easy to check. For many products that is fine. If it is not, add a salt.
 
-A salt is optional. With a secret salt only you hold, nobody without it can
-confirm a prompt against the fingerprint, and your values stop being comparable
-with other customers'. Vectoral never generates, sees or stores your
-salt. You make it and keep it, and you choose the `saltId`, a name for the era
-the salt belongs to:
+A salt is optional. Keep it secret and a guessed prompt is harder to check
+against your salted fields; your salted values also stop matching other
+customers' hashes. Vectoral never generates, sees or stores your salt. You make
+it and keep it, and you choose the `saltId`, a name for the era the salt belongs
+to:
 
 ```ts
 // Default: no fingerprint config and no VECTORAL_FINGERPRINT_SALT* variables.
@@ -94,7 +95,7 @@ manager:
 
 ```ts
 import { generateSalt, suggestSaltId } from "@vectoral-labs/sdk";
-console.log(generateSalt(), suggestSaltId()); // -> 64 hex chars, "s_2026_09"
+console.log(generateSalt(), suggestSaltId()); // -> 64 hex chars, "s_2026_09_3fa1"
 ```
 
 **Do not call `generateSalt()` at process start.** A salt minted per deploy makes
@@ -104,15 +105,17 @@ feature off while leaving it looking enabled.
 ## What `saltId` is for
 
 `saltId` is a name you choose for the era a salt belongs to. It travels with
-every fingerprint so the server never compares values across a
-rotation — two digests of the same prompt under different salts are unrelated
-numbers, and comparing them would produce noise, not matches.
+every fingerprint. Vectoral groups your fingerprints by salt ID, so use a fresh
+ID whenever you rotate the salt: two digests of the same prompt under different
+salts are unrelated numbers, and the server only sees the label, not whether the
+secret behind it changed.
 
 You do not need to rotate on a schedule. Rotate when the salt is exposed, or
 when your own policy says to. The cost of rotation is real: fingerprints under
 the old salt cannot be matched against ones under the new, so detection quality
-dips until enough new traffic accumulates. A convention like `s_2026_09` makes
-that visible in logs; any stable string works.
+dips until enough new traffic accumulates. Choose a non-empty ID you have not
+used before and that does not start with `vectoral:`. `suggestSaltId()` adds a
+random suffix to the month for this reason.
 
 ## `shareGlobal`: a salted client that still shares one field
 
@@ -121,11 +124,11 @@ fingerprint: { shareGlobal: true, salt, saltId }
 ```
 
 With a salt configured, `shareGlobal` additionally sends the unsalted global
-SimHash in `simhash_global`, so a salted client can still be matched across
-customers on that one field. The rest of the block stays salted.
+SimHash in `simhash_global`. The rest of the block stays salted.
 
-What you give up is the confidentiality argument above for that field: anyone
-who can guess a prompt can confirm it against `simhash_global`. A salted block
+What you give up is the protection above for that field: anyone with a guessed
+prompt can compute the same unsalted SimHash and compare it with
+`simhash_global`. A salted block
 never sends `simhash_global` equal to its own `simhash`; if you want the fully
 unsalted block, drop the salt instead.
 
@@ -134,28 +137,32 @@ contradicts itself, and ignoring it silently would hide the mistake.
 
 ## Validation, and why it warns instead of throwing
 
-Leaving the `fingerprint` option out entirely is a valid configuration: you get
-the unsalted block. Once you signal that you want a salt (`enabled: true`, a
-`salt` or `saltId` key, or either environment variable set), the SDK checks it
-and refuses a missing or empty `salt` or `saltId`, a `saltId` starting with
-`vectoral:` (reserved), a salt shorter than 32 characters, or a well-known
-placeholder (`changeme`, `test`, …). In every case it **disables fingerprinting
-with a warning rather than throwing**. It does not fall back to unsalted,
-because someone who asked for a salt wanted the confidentiality that comes with
-it. That includes `salt: process.env.MY_SALT` in a deploy where that variable is
-unset and `VECTORAL_FINGERPRINT_SALT` is unset too: fingerprinting is off and a
-warning says why. If the standard variable is set, an `undefined` value falls
-back to it and the salted block is sent. To send the unsalted block, remove the
-`fingerprint` config and unset both standard variables.
+With no fingerprint options, unset both salt variables for the unsalted default.
+Set both to use a salt. An incomplete or invalid pair disables automatic
+fingerprinting with a warning. Specifically, once you signal that you want a
+salt (`enabled: true`, a `salt` or `saltId` key, or either environment variable
+set), the SDK refuses a missing or empty `salt` or `saltId`, a `saltId` starting
+with the lowercase prefix `vectoral:` (reserved), a salt shorter than 32
+characters, or a well-known placeholder (`changeme`, `test`, …). In every case
+it **disables fingerprinting with a warning rather than throwing**. It does not
+fall back to unsalted, because someone who asked for a salt asked for the
+protection that comes with it. That includes `salt: process.env.MY_SALT` when
+that variable and `VECTORAL_FINGERPRINT_SALT` are both unset. If the standard
+variable is set, an `undefined` value falls back to it and the salted block is
+sent. To send the unsalted block, remove the `fingerprint` config and unset both
+standard variables.
 
-`promptFingerprintBlock(text, { salt, saltId })` follows the same rule with one
-difference: it throws instead of warning, and it accepts both values being
-`undefined` as "unsalted". It does not check salt length.
+`promptFingerprintBlock(text, { salt, saltId })` reads only its arguments. Two
+`undefined` values select unsalted mode. It throws for a missing partner, an
+empty string or a reserved prefix. Unlike the client, it accepts short and
+placeholder salts. For salted-only operation, check both values before calling
+it, for example `if (!salt || !saltId) return undefined;`, so that losing both
+secrets cannot silently produce an unsalted block.
 
 That asymmetry is deliberate. Fingerprinting is an enhancement; a score request
 without one is merely less informed. A constructor that throws in production
-because a salt was rotated badly is an outage. So misconfiguration costs you a
-feature and a log line, never traffic.
+because a salt was rotated badly is an outage. If a salt is invalid, the client
+logs a warning by default and continues scoring without automatic fingerprints.
 
 Check `vectoral.fingerprintingActive` if you want to assert the feature is on.
 It is `true` by default and turns `false` after `fingerprint: { enabled: false }`

@@ -116,8 +116,9 @@ export interface PromptFingerprintOptions {
  * `simhash_global` equals `simhash`. Salted when `{ salt, saltId }` is given:
  * `simhash_global` only with `shareGlobal`. Both modes carry a
  * `conversation_key`: your `conversationKey` option when given, else one derived
- * from `text` (pass the conversation's first user message to get a key that is
- * stable across its turns). Returns `undefined` when the text
+ * from `text`. `text` should hold the user-authored messages of the request, in
+ * order; because that changes every turn, pass a stable `conversationKey`, for
+ * example `unsaltedConversationKey(firstUserMessage)`. Returns `undefined` when the text
  * is under the token floor. The text is hashed in-process and never returned.
  *
  * Pass both `salt` and `saltId`, or neither (both `undefined` is "neither", so
@@ -187,7 +188,7 @@ export function conversationKey(firstUserMessage: string, salt: string): string 
 }
 
 /**
- * Unsalted fallback conversation key, the counterpart of `conversationKey` with
+ * Unsalted conversation key, the counterpart of `conversationKey` with
  * the global seed: "c_" + hex64(XXH64(normalized text, 0)).
  */
 export function unsaltedConversationKey(firstUserMessage: string): string {

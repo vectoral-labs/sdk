@@ -1,15 +1,13 @@
 // Salt policy for prompt fingerprinting.
 //
 // A prompt fingerprint is a one-way digest of normalized prompt text. The salt
-// decides WHO can compare two fingerprints:
+// decides WHO can compute a matching fingerprint from text:
 //
-//   secret tenant salt  -> only you. Nobody without the salt can correlate your
-//                          fingerprints, including against a dictionary of
-//                          guessed prompts.
-//   no salt (the default) -> every Vectoral customer who sends the unsalted
-//                          block. Catches a farm that reuses the same prompts
-//                          across victims. Anyone who can guess a prompt can
-//                          confirm it against the fingerprint.
+//   secret salt           -> someone who has your salt. A guessed prompt is
+//                            harder to check against your salted fields.
+//   no salt (the default) -> anyone. The same prompt gives the same unsalted
+//                            hashes for every customer, and anyone with a
+//                            guessed prompt can recompute them.
 //
 // The salt is a secret and must never reach a browser. The browser-side
 // analogue — device fingerprints — is salted with the PUBLISHABLE site key
@@ -34,8 +32,8 @@ export interface FingerprintOptions {
   enabled?: boolean;
   /**
    * Optional secret salt. Defaults to `process.env.VECTORAL_FINGERPRINT_SALT`.
-   * With it the client sends the salted block, which nobody can confirm a
-   * guessed prompt against without the salt. Treat it like a signing key:
+   * With it the client sends the salted block, so a guessed prompt is harder to
+   * check against your salted fields. Treat it like a signing key:
    * 128+ bits, out of source control, rotated deliberately.
    */
   salt?: string | undefined;
@@ -191,11 +189,16 @@ export function generateSalt(): string {
 }
 
 /**
- * A conventional salt id for the current month, e.g. `s_2026_09`. Any stable
- * string works; the convention just makes rotations self-documenting in logs.
+ * A suggested salt id: the current month plus a random suffix, e.g.
+ * `s_2026_09_3fa1`. Vectoral groups fingerprints by salt id, so each salt needs
+ * an id you have not used before; the suffix keeps two salts made in the same
+ * month apart. Any non-empty id that does not start with `vectoral:` works.
  */
 export function suggestSaltId(now: Date = new Date()): string {
   const yyyy = now.getUTCFullYear();
   const mm = String(now.getUTCMonth() + 1).padStart(2, "0");
-  return `s_${yyyy}_${mm}`;
+  const suffix = Array.from(crypto.getRandomValues(new Uint8Array(2)), (b) =>
+    b.toString(16).padStart(2, "0"),
+  ).join("");
+  return `s_${yyyy}_${mm}_${suffix}`;
 }

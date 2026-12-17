@@ -132,8 +132,17 @@ describe("generateSalt", () => {
 });
 
 describe("suggestSaltId", () => {
-  it("formats the UTC year and month", () => {
-    expect(suggestSaltId(new Date("2026-09-15T00:00:00Z"))).toBe("s_2026_09");
-    expect(suggestSaltId(new Date("2026-01-01T00:00:00Z"))).toBe("s_2026_01");
+  it("formats the UTC year and month, then a random suffix", () => {
+    expect(suggestSaltId(new Date("2026-09-15T00:00:00Z"))).toMatch(/^s_2026_09_[0-9a-f]{4}$/);
+    expect(suggestSaltId(new Date("2026-01-01T00:00:00Z"))).toMatch(/^s_2026_01_[0-9a-f]{4}$/);
+  });
+
+  it("gives different ids for salts made in the same month", () => {
+    const ids = new Set(Array.from({ length: 20 }, () => suggestSaltId()));
+    expect(ids.size).toBeGreaterThan(1);
+  });
+
+  it("is never a reserved id", () => {
+    expect(suggestSaltId().startsWith("vectoral:")).toBe(false);
   });
 });

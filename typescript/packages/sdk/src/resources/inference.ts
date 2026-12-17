@@ -18,10 +18,10 @@ export type Tier = "low" | "medium" | "high";
  * SDK release. The `(string & {})` member is what makes that safe: an unlisted
  * code type-checks. It is also why you must not write an exhaustive `switch`
  * over this type, and why `reasons` is for your logs and support conversations
- * rather than for branching. `tier` is the field to act on.
+ * rather than for branching. Log the full array.
  *
- * The algorithm returns at most three, ordered by contribution. Operational
- * codes are added on top, so a response can carry more than three.
+ * Operational codes are added on top of the algorithm's own findings, so a
+ * response can carry several.
  *
  * Listed below by where the code comes from, because the three groups behave
  * differently — an operational code means the verdict was overridden and the
@@ -216,15 +216,13 @@ export interface ScoreResponse {
   /** Calibrated [0,1] score. 0 = clean, 1 = certain fraud. */
   score: number;
   /**
-   * Banding of `score`: medium at >=0.30, high at >=0.60.
-   *
-   * Not a pure function of `score`. Traffic that trips the automation floor is
-   * lifted from low to medium whatever it scored, so a 0.05 can come back
-   * `medium` — that is the system working, not a bug.
+   * `low`, `medium` or `high`. Use it for reporting. It cannot be recomputed
+   * from `score`, so a low score can come back `medium`; that is expected. To
+   * decide whether to deny a request, use `action` and `blocked`.
    */
   tier: Tier;
   /**
-   * Up to 3 from the scoring algorithm, plus any operational codes. Note that
+   * The scoring algorithm's findings plus any operational codes. Note that
    * `reputation_discount` is appended rather than prepended, so checking only
    * `reasons[0]` for an override will miss it.
    */
@@ -240,12 +238,21 @@ export interface ScoreResponse {
    * `account_blocked` vs `spend_cap_exceeded:*`. Do not treat this as proof of
    * fraud; the tier is forced to `high` and the score to `1.0` either way.
    *
-   * The tier is forced, so a guard on `tier === "high"` ALONE already refuses
-   * these. But the usual guard also requires `baseline_ready`, which is false
-   * throughout your warm-up window — so a combined condition lets a blocked
-   * account through. Check this field on its own, before the risk branch.
+   * A guard that also requires `baseline_ready` is false throughout your
+   * warm-up window, so a combined condition lets a blocked account through.
+   * Check this field on its own, before any risk branch.
    */
   blocked?: boolean;
+  /**
+   * What to do with this request, decided by your Action Policy. Present only
+   * when the policy is on for your organisation. Typically `allow` or `block`;
+   * treat a value you do not recognise as `allow`.
+   */
+  action?: string;
+  /** Why `action` was chosen. */
+  action_reason?: string;
+  /** Shadow mode only: what the policy would have done. */
+  policy_action?: string;
   /** True when a browser sensor event was folded into this score. */
   signals_fused?: boolean;
   /** The standalone bot score for the joined session, when fused. */
@@ -423,10 +430,14 @@ export class Inference {
     if (text === undefined || text === "") {
       if (cfg.warnOnMissingText && !this.warnedMissingFingerprintInput) {
         this.warnedMissingFingerprintInput = true;
-        this.opts.onWarning?.(
-          "prompt fingerprinting is enabled but this score() call has no " +
-            "request.prompt_text_to_fingerprint — no fingerprint sent",
-        );
+        try {
+          this.opts.onWarning?.(
+            "prompt fingerprinting is enabled but this score() call has no " +
+              "request.prompt_text_to_fingerprint, so no fingerprint was sent",
+          );
+        } catch {
+          // A throwing warning callback must not fail the score call.
+        }
       }
       return out;
     }

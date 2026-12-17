@@ -69,10 +69,9 @@ IP, `/24`, `/64`, ASN, device fingerprint, or address family. A genuinely
 independent control is unaffected. One that differs from the burst only by a
 counter is the same address family — and that is the control most people build.
 
-**None of it is permanent**, either. The windows are bounded: bursts and
-per-address velocity look back an hour; address families, device reuse and domain
-reputation seven days. A domain you have burned recovers on its own — just not
-inside the afternoon you are testing in.
+**None of it is permanent**, either. The look-back windows are bounded, so a
+domain you have burned recovers on its own, just not inside the afternoon you
+are testing in.
 
 The scoring is correct. The timing is unfortunate: it lands at the exact moment
 someone is deciding whether this product works. What works instead:
@@ -170,7 +169,7 @@ Every optional field you omit produces an **absent** signal, never a favourable
 one. Omitting `device_fingerprint` does not mean "no device reuse"; it means
 nobody can tell.
 
-1. **`device_fingerprint`** — the single highest-value optional field. See
+1. **`device_fingerprint`**: a stable device ID, when you have one. See
    [fingerprinting](fingerprinting.md).
 2. **`ip`** — the end user's browser IP at submit, **not your server's**. Feeds
    datacenter, VPN, Tor and geography checks plus per-address and per-subnet

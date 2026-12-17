@@ -7,7 +7,7 @@ run in different places, carry different trust, and use different salts.
 | --- | --- | --- |
 | Identifies | a browser | a piece of text |
 | Runs in | the browser (`@vectoral-labs/browser`) | your server (`@vectoral-labs/sdk`) |
-| Salt | publishable site key | secret tenant salt |
+| Salt | publishable site key | none by default; optional private salt |
 | Answers | "have I seen this device before?" | "have I seen this prompt before?" |
 | Trust | soft — attacker-controlled | strong — computed by you |
 
@@ -25,9 +25,8 @@ No bundler? The same function ships as a standalone `<script>` tag — see the
 [browser SDK reference](../typescript/browser-sdk.md#standalone-build--no-bundler).
 
 Send it to your backend, which forwards it as `device_fingerprint`. It is the
-**highest-value optional field on a registration**: one device across many
-signups is the strongest farm signal that exists, and it is invisible without
-it. If you wire up exactly one optional field, wire up this one.
+optional field on a registration that lets Vectoral associate signups from the
+same device. Send a stable device ID when you have one.
 
 Vectoral never interprets the value, only compares it — so any stable
 client-side identifier you already compute works just as well. It only needs to
@@ -68,13 +67,14 @@ signups came from the same browser, not that either was fraudulent. See
 
 ## Prompt fingerprints
 
-A privacy-preserving digest of prompt text, computed on your server. It lets
-Vectoral detect accounts running identical or near-identical prompts — the
-signature of a reseller farm — **without the prompt text ever leaving your
-process**.
+A digest of prompt text, computed on your server. Vectoral compares fingerprints
+to find similar prompts across accounts, and the prompt text itself never leaves
+your process. Fingerprint the user-authored messages of the request in order,
+leaving out system and assistant turns.
 
 ```ts
-// No fingerprint config: the SDK sends the unsalted block.
+// Fingerprinting is on by default: with no salt configured the SDK sends the
+// unsalted block.
 const vectoral = new Vectoral({ apiKey: process.env.VECTORAL_API_KEY });
 
 await vectoral.inference.score({
@@ -93,16 +93,18 @@ from `prompt_text`, which is the Deep Mode field.
 | Component | What it catches |
 | --- | --- |
 | `exact_hash` | the same normalized text, with digits kept as written, so prompts that differ only in a number get different `exact_hash` values |
-| `simhash` | near-identical prompts — reworded, renamed, lightly edited |
+| `simhash` | prompts with similar wording |
 | `minhash` + `band_keys` | efficient near-duplicate lookup at scale |
-| `conversation_key` | messages belonging to the same conversation, so a multi-turn chat is not read as the same prompt repeated. Your `session_id` when you send one, otherwise derived from the prompt text |
+| `conversation_key` | turns of the same conversation, so a multi-turn chat is not read as the same prompt repeated. Your `session_id` when you send one, otherwise derived from the text you fingerprint |
 | `simhash_global` | in the unsalted block, the same value as `simhash` |
 
 By default the block is unsalted: every hash uses the same fixed seed and
 `salt_id` is `vectoral:unsalted-v1`, so values match across the customers who
-send it. A secret salt of your own is an optional upgrade that stops anyone who
-can guess a prompt from confirming it against the fingerprint. See
-[salts](salts.md).
+send it. A secret salt of your own is optional: kept secret, it makes a guessed
+prompt harder to check against your salted fields. See [salts](salts.md). To
+keep the turns of one chat together, pass the same `session_id` or
+`conversationKey` every turn, or derive the key from the first user message with
+`unsaltedConversationKey`.
 
 Text under an 8-token floor produces **no fingerprint at all**. There is not
 enough material for a stable digest, and a noisy one is worse than a missing
@@ -119,5 +121,5 @@ Implementers in other languages can use the same file and the recipe at
 
 **On a mismatch, fix the TypeScript side.** Never regenerate the vectors from
 TypeScript — they are the contract, and a fingerprint that disagrees across
-languages is a fingerprint that matches nothing. Refresh them from the Go repo
-with `scripts/sync-fingerprint-vectors.sh`.
+languages is a fingerprint that matches nothing. Compare your output with the
+published vectors and investigate any mismatch.

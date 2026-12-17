@@ -97,9 +97,8 @@ const verdict = await vectoral.inference.score({
 });
 ```
 
-Returns `score`, `tier` (`"low" | "medium" | "high"` — medium at `>=0.30`,
-high at `>=0.60`, and note the tier is not a pure function of the score:
-automated traffic is lifted to at least medium whatever it scored), `reasons`,
+Returns `score`, `tier` (`"low" | "medium" | "high"`; use it for reporting, and
+`action` and `blocked` to decide whether to deny), `reasons`,
 `baseline_ready`, `shadow_mode`, `deep_mode_active`, and on a fail-open failure
 `degraded: true`.
 
@@ -212,9 +211,12 @@ when the text is under the 8-token floor. Without `salt` it is the unsalted
 block (`salt_id` `vectoral:unsalted-v1`, `simhash_global` equal to `simhash`).
 With `{ salt, saltId }` it is the salted block, with no `simhash_global` unless
 you pass `shareGlobal`. Both carry a `conversation_key`: your `conversationKey`
-option, else one derived from the text (salted with your salt, or with seed 0
-when unsalted). To keep the turns of one chat together, pass the same
-`conversationKey` every turn, or the first user message as the text.
+option, else one derived from the text you pass (salted with your salt, or with
+seed 0 when unsalted). Pass the user-authored messages of the request in order
+as the text, leaving out system and assistant turns. To keep the turns of one
+chat together, pass the same `conversationKey` every turn, or derive it from the
+first user message with `unsaltedConversationKey(firstUserMessage)` (or
+`conversationKey(firstUserMessage, salt)` when salted).
 
 It throws when only one of `salt` and `saltId` is set, when either is empty, or
 when `saltId` starts with the reserved `vectoral:` prefix.
