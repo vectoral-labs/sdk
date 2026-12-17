@@ -1,6 +1,9 @@
 import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import { hex64, utf8 } from "./encoding.js";
+import { xxh64 } from "./xxhash64.js";
+import { saltSeed } from "./similarity.js";
 import {
   computeFingerprint,
   conversationKey,
@@ -71,22 +74,59 @@ describe("promptFingerprintBlock argument rules", () => {
     expect(() => promptFingerprintBlock(text, { salt: "", saltId: "" })).toThrow(TypeError);
   });
 
-  it("unsalted: uses conversationKey when given, else the c_ + XXH64(seed 0) fallback", () => {
-    const given = promptFingerprintBlock(text, { conversationKey: "chat_42" });
-    expect(given?.conversation_key).toBe("chat_42");
-    const derived = promptFingerprintBlock(text);
-    expect(derived?.conversation_key).toBe(unsaltedConversationKey(text));
-    expect(derived?.conversation_key).toMatch(/^c_[0-9a-f]{16}$/);
-    // the unsalted and salted derivations differ (seed 0 vs the salt's seed)
-    expect(derived?.conversation_key).not.toBe(conversationKey(text, salt));
-    // empty override falls back to the derived key
-    expect(promptFingerprintBlock(text, { conversationKey: "" })?.conversation_key).toBe(
-      unsaltedConversationKey(text),
+  it("conversation_key: given id, else hash of firstUserMessage, else none", () => {
+    expect(promptFingerprintBlock(text, { conversationKey: "chat_42" })?.conversation_key).toBe(
+      "chat_42",
     );
-    // stable across turns when the caller passes the first user message
-    expect(unsaltedConversationKey("  PLEASE summarize the quarterly report for the finance team today ")).toBe(
-      unsaltedConversationKey(text),
+    expect(promptFingerprintBlock(text)).not.toHaveProperty("conversation_key");
+    expect(promptFingerprintBlock(text, { salt, saltId: "s1" })).not.toHaveProperty(
+      "conversation_key",
     );
+    const derived = promptFingerprintBlock(text, { firstUserMessage: "Hello there, my friend" });
+    expect(derived?.conversation_key).toBe(unsaltedConversationKey("hello there, my friend"));
+    // an empty id falls through to firstUserMessage
+    expect(
+      promptFingerprintBlock(text, { conversationKey: "", firstUserMessage: "a b c" })
+        ?.conversation_key,
+    ).toBe(unsaltedConversationKey("a b c"));
+  });
+
+  it("a growing multi-turn prompt keeps one key, in both modes", () => {
+    const first = "please summarize the quarterly report for the finance team today";
+    const turns = [first, `${first}\nnow list the three biggest risks you found`, `${first}\nnow list the three biggest risks you found\nand draft an email about them`];
+    for (const opts of [{}, { salt, saltId: "s1" }]) {
+      const keys = turns.map(
+        (t) => promptFingerprintBlock(t, { ...opts, firstUserMessage: first })?.conversation_key,
+      );
+      expect(new Set(keys).size).toBe(1);
+      expect(keys[0]).toMatch(/^c_[0-9a-f]{16}$/);
+    }
+  });
+
+  it("a salted block never carries the unsalted-derived key", () => {
+    const b = promptFingerprintBlock(text, { salt, saltId: "s1", firstUserMessage: text });
+    expect(b?.conversation_key).toBe(conversationKey(text, salt));
+    expect(b?.conversation_key).not.toBe(unsaltedConversationKey(text));
+  });
+
+  it("hashes a caller id over 256 UTF-8 bytes with the block's seed", () => {
+    const ok256 = "a".repeat(256);
+    const over257 = "a".repeat(257);
+    const over258 = "é".repeat(129); // 258 bytes
+    const fits256 = "é".repeat(128); // 256 bytes
+    for (const [opts, seed] of [
+      [{}, 0n],
+      [{ salt, saltId: "s1" }, saltSeed(salt)],
+    ] as const) {
+      const get = (id: string) => promptFingerprintBlock(text, { ...opts, conversationKey: id })?.conversation_key;
+      expect(get(ok256)).toBe(ok256);
+      expect(get(fits256)).toBe(fits256);
+      const expect257 = "c_" + hex64(xxh64(utf8(over257), seed));
+      const expect258 = "c_" + hex64(xxh64(utf8(over258), seed));
+      expect(get(over257)).toBe(expect257);
+      expect(get(over258)).toBe(expect258);
+      expect(new TextEncoder().encode(get(over258)!).length).toBeLessThanOrEqual(256);
+    }
   });
 
   it("allows a saltId that differs from the reserved prefix by case", () => {
@@ -130,8 +170,12 @@ describe("public vectors (fingerprint-test-vectors.json)", () => {
     it(c.name, () => {
       const got =
         c.mode === "unsalted"
-          ? promptFingerprintBlock(c.text)
-          : promptFingerprintBlock(c.text, { salt: c.salt, saltId: c.salt_id });
+          ? promptFingerprintBlock(c.text, { firstUserMessage: c.text })
+          : promptFingerprintBlock(c.text, {
+              salt: c.salt,
+              saltId: c.salt_id,
+              firstUserMessage: c.text,
+            });
       if (c.block === null) {
         expect(got).toBeUndefined();
         return;

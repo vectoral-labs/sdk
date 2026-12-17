@@ -61,19 +61,14 @@ exhaustive `switch` over it.
 ## Step 2 — Log the verdict, do not block yet
 
 Ship in **log-only** mode first: log `score`, `tier`, and `reasons` alongside the
-request, then call the LLM as normal. New accounts start in a warm-up window
-where `shadow_mode` is `true` and `baseline_ready` is `false`, so blocking on the
-score would hit real users. Once you have watched real traffic and
-`baseline_ready` is `true`, add enforcement: for a fresh verdict, deny the
+request, then call the LLM as normal. When you are ready to enforce, deny the
 request when `action` is `block` or `blocked` is `true`, and log `tier` for
-review. If your organisation has no Action Policy, follow its approved
+review. Do not gate that check on `baseline_ready`: a policy can be live before
+warm-up ends. If your organisation has no Action Policy, follow its approved
 enforcement policy.
 
-**One exception.** If `blocked` is `true`, a human manually blocked the account or
-a spend cap tripped. Honour it immediately and reject without calling the LLM.
-Check `blocked` **on its own**, before any risk branch: a guard that also
-requires `baseline_ready` is `false` throughout warm-up, so a combined condition
-lets a blocked account straight through.
+If `blocked` is `true`, a human manually blocked the account or a spend cap
+tripped. Honour it immediately and reject without calling the LLM.
 
 ## Step 3 — Report usage after the call
 
@@ -162,17 +157,22 @@ decimal strings, and `minhash` is the base64 of 128 bytes.
 The default block is **unsalted**: every hash uses the same fixed seed,
 `salt_id` is `vectoral:unsalted-v1`, and `simhash_global` is present and equal to
 `simhash`. A secret salt of your own, with a `salt_id` you choose for its era, is
-an optional upgrade that stops anyone who can guess a prompt from confirming it
-against the fingerprint. A salted block has no `simhash_global` unless you share
-it deliberately, and must never send one equal to its `simhash`.
+optional: kept secret, it makes a guessed prompt harder to check against your
+salted fields. A salted block has no `simhash_global` unless you share it
+deliberately (that field is unsalted, so anyone with a guess can compare it), and
+must never send one equal to its `simhash`.
 
 Fingerprint the user-authored messages of the request in order, leaving out
-system and assistant turns. Both kinds of block carry a `conversation_key` of at
-most 256 UTF-8 bytes, so the turns of one chat are not read as the same prompt
-repeated. Use the same conversation ID for every turn, in either mode. If you
-have no ID, derive the key from the normalized first user message: `c_` plus 16
-hex digits of the XXH64 of the normalized tokens joined by single spaces, seeded
-with 0 when unsalted and with the salt's seed when salted. Vectoral never
+system and assistant turns. Either kind of block may carry a `conversation_key`
+of at most 256 UTF-8 bytes, so the turns of one chat are not read as the same
+prompt repeated. Use the same conversation ID on every turn, in either mode. If
+an ID is longer than 256 bytes, send `c_` plus 16 hex digits of the XXH64 of its
+bytes instead, with the block's seed (0 when unsalted, the salt's seed when
+salted), or the server drops the whole block. If you have no ID, derive the key
+from the normalized **first** user message, never from the whole growing text:
+`c_` plus 16 hex digits of the XXH64 of its normalized tokens joined by single
+spaces, with the same seed. A salted block must never carry a key hashed with
+seed 0. With neither an ID nor a first message, send no key. Vectoral never
 generates or stores your salt.
 
 In TypeScript, `promptFingerprintBlock(text)` from `@vectoral-labs/sdk` builds
@@ -323,9 +323,10 @@ against a freshly-loaded history; you would be measuring a column of zeros. Use
 - **The key is server-side only.** Never ship `vg_live_…` to a browser or a
   mobile binary.
 - **Pass an `event_id`** on anything your caller may retry. A repeated `event_id`
-  replays the stored verdict instead of scoring twice. Note the replay does not
-  restore `baseline_ready` or `blocked` (both come back `false`), so a replayed
-  verdict can slip past the usual guard — `score` and `tier` are restored.
+  replays the stored verdict instead of scoring twice. A replay carries the
+  stored `blocked` state and the stored policy `action` when there was one, so the
+  same deny check works. It does not restore `baseline_ready`, which reads
+  `false`.
 
 ## Browser-side signals
 

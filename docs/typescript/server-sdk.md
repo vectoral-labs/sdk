@@ -69,7 +69,7 @@ for what each is worth.
 | `registration_id` | Pass to `identity.linkRegistration()`. `null` when `degraded` |
 | `tier` | Open ordered scale. **Compare, never switch** |
 | `score` | `[0,1]`. For logging, and for policy layered *on top of* `tier` — **`tier` is not determined by score alone and cannot be recomputed from it** ([why](../concepts/registration-screening.md#score-is-not-the-tier-and-you-cannot-recompute-one-from-the-other)) |
-| `reasons` | Up to three, most significant first. Never `null` — `[]` instead |
+| `reasons` | Contributing factors plus any operational codes; log them all. Never `null` — `[]` instead |
 | `duplicate` | True on an idempotent replay |
 | `shadow_mode` | True during warm-up, when `tier` is pinned to `0` |
 | `degraded` | **True when this is the SDK's fail-open default, not a real answer** |
@@ -190,9 +190,12 @@ try {
 import { generateSalt, suggestSaltId } from "@vectoral-labs/sdk";
 ```
 
-`generateSalt()` returns 32 random bytes as hex. `suggestSaltId()` returns
-`s_YYYY_MM`. Both are for bootstrapping and rotation — call them in a one-off
-script, never at process start. See [salts](../concepts/salts.md).
+`generateSalt()` returns 32 random bytes as hex. `suggestSaltId()` returns the
+current month plus a random suffix, such as `s_2026_09_3fa1`, and returns a
+different value each call. Both are for bootstrapping and rotation: call them in
+a one-off script, never at process start, and **store the generated ID next to
+the salt** instead of recomputing it on each server. See
+[salts](../concepts/salts.md).
 
 ## Low-level fingerprinting
 
@@ -210,13 +213,22 @@ const salted = promptFingerprintBlock(promptText, { salt, saltId: "acme-2026-09"
 when the text is under the 8-token floor. Without `salt` it is the unsalted
 block (`salt_id` `vectoral:unsalted-v1`, `simhash_global` equal to `simhash`).
 With `{ salt, saltId }` it is the salted block, with no `simhash_global` unless
-you pass `shareGlobal`. Both carry a `conversation_key`: your `conversationKey`
-option, else one derived from the text you pass (salted with your salt, or with
-seed 0 when unsalted). Pass the user-authored messages of the request in order
-as the text, leaving out system and assistant turns. To keep the turns of one
-chat together, pass the same `conversationKey` every turn, or derive it from the
-first user message with `unsaltedConversationKey(firstUserMessage)` (or
-`conversationKey(firstUserMessage, salt)` when salted).
+you pass `shareGlobal`. Pass the user-authored messages of the request in order
+as `text`, leaving out system and assistant turns.
+
+The `conversation_key` is your `conversationKey` option, else a hash of
+`firstUserMessage` (with your salt when salted, with the global seed when
+unsalted), else none. It is never derived from `text`, which grows every turn.
+Pass the same `conversationKey`, or the chat's first user message, on every turn.
+An id over 256 UTF-8 bytes is replaced with `c_` plus a hash of it, so the
+server does not drop the block. The automatic client sends your `session_id` as
+the key, or no key when there is none.
+
+```ts
+const block = promptFingerprintBlock(allUserMessagesJoined, {
+  firstUserMessage,      // the same on every turn of the chat
+});
+```
 
 It throws when only one of `salt` and `saltId` is set, when either is empty, or
 when `saltId` starts with the reserved `vectoral:` prefix.
@@ -225,5 +237,5 @@ Use it for integrations that precompute fingerprints (a proxy, a batch
 importer) and attach `request.prompt_fingerprint` themselves. Most callers
 should use `prompt_text_to_fingerprint` and let the SDK do it.
 `computeUnsaltedFingerprint(text)`, `computeFingerprint(text, salt, opts)` and
-`conversationKey(text, salt)` and `unsaltedConversationKey(text)` are the
-lower-level pieces.
+`conversationKey(firstUserMessage, salt)` and
+`unsaltedConversationKey(firstUserMessage)` are the lower-level pieces.

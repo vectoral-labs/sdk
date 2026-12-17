@@ -87,8 +87,9 @@ if (isReserved(emailDomain)) {
 const vectoral = new Vectoral({
   baseUrl,
   onError: (err, context) => console.warn(`  ! degraded [${context}]: ${err.message}`),
-  // No fingerprint config: the unsalted block is sent. To use a salt of your
-  // own, add fingerprint: { salt, saltId }.
+  // No fingerprint option: with no salt variables set, the unsalted block is
+  // sent. To use a salt, add fingerprint: { salt, saltId } or set
+  // VECTORAL_FINGERPRINT_SALT and VECTORAL_FINGERPRINT_SALT_ID.
 });
 
 const accountId = `demo_${randomUUID().slice(0, 8)}`;

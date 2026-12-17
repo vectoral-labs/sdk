@@ -10,8 +10,9 @@ import type { PostCallEvent } from "@vectoral-labs/sdk";
 
 const vectoral = new Vectoral({
   apiKey: process.env.VECTORAL_API_KEY,
-  // No fingerprint config: the SDK sends the unsalted block. To use a salt of
-  // your own, pass fingerprint: { salt, saltId }.
+  // No fingerprint option: with no salt variables set, the SDK sends the
+  // unsalted block. To use a salt, pass fingerprint: { salt, saltId } or set
+  // VECTORAL_FINGERPRINT_SALT and VECTORAL_FINGERPRINT_SALT_ID.
   onError: (err, context) => logger.warn({ err, context }, "vectoral degraded"),
 });
 
@@ -44,30 +45,12 @@ export async function guardedCompletion(req: Request, prompt: string) {
     },
   });
 
-  if (verdict.duplicate) {
-    // A replay drops `blocked` and `baseline_ready`. Both can be rebuilt from
-    // what it does restore: hard controls name themselves in `reasons`, and on
-    // a server response `baseline_ready` is the inverse of `shadow_mode`. Safe
-    // to rely on here specifically, because `duplicate` is only ever true on a
-    // real response — the SDK's fail-open default sets both flags false.
-    const hardControl = verdict.reasons.some(
-      (r) => r === "account_blocked" || r.startsWith("spend_cap_exceeded"),
-    );
-    if (hardControl) throw new AbuseError(verdict.reasons);
-    if (verdict.action === "block" && !verdict.shadow_mode) {
-      throw new AbuseError(verdict.reasons);
-    }
-  } else {
-    // A hard control is not a risk judgement, so it is not subject to the
-    // warm-up guard below. Refuse it unconditionally.
-    if (verdict.blocked) throw new AbuseError(verdict.reasons);
-
-    // Enforce the policy decision only once you have left observe-only. Log
-    // `tier` for review. With no Action Policy, follow your organisation's
-    // approved enforcement policy instead.
-    if (verdict.action === "block" && verdict.baseline_ready && !verdict.degraded) {
-      throw new AbuseError(verdict.reasons);
-    }
+  // Refuse on the returned decision, whatever `baseline_ready` says and whether
+  // or not this is a replay. `blocked` covers a manual block or a tripped spend
+  // cap; `action` is your Action Policy's decision. Log `tier` for review. With
+  // no Action Policy, follow your organisation's approved enforcement policy.
+  if (verdict.blocked || verdict.action === "block") {
+    throw new AbuseError(verdict.reasons);
   }
 
   const started = Date.now();
@@ -112,48 +95,25 @@ budget is tight: it happens after the user already has their answer.
 
 ## Enforcement, carefully
 
-**Replays are handled separately, and must be.** If you send an `event_id` and
-your own caller retries, the second response is a replay: `score`, `tier`,
-`reasons` and `shadow_mode` are the original, but `blocked` and `baseline_ready`
-are not restored and arrive `false` whatever they really were.
+Refuse on the decision the server returns, as in the wrapper: `blocked` is true,
+or `action` is `block`. Do not gate that decision on `baseline_ready`. A policy
+can be live before warm-up ends, and a block that waits for `baseline_ready`
+lets the request through. If the policy runs in shadow mode, `action` is `allow`
+and `policy_action` shows what it would have done, so the same check is safe to
+deploy before you enforce.
 
-Run a replay through the guards below and both pass, so a blocked account gets
-served. Refusing on `tier` alone overcorrects the other way — a merely risky
-verdict replayed during warm-up would be refused when the same verdict, not
-replayed, is allowed, so a retry would turn an allowed request into an error.
+**Replays.** If you send an `event_id` and your own caller retries, the second
+response is a replay of the stored verdict, flagged `duplicate: true`. A replay
+carries the stored `blocked` state and the stored policy `action` when there was
+one, so the check above works unchanged. It does not restore `baseline_ready`,
+which reads `false`, another reason not to gate on it. Keep `score()`'s
+no-retry behaviour separate from this: the SDK never retries `score()`
+internally, even with an `event_id`, because a timed-out call may still have been
+recorded.
 
-Both lost fields can be rebuilt from what survives. Hard controls name
-themselves in `reasons` (`account_blocked`, `spend_cap_exceeded:*`), and on a
-server response `baseline_ready` is the inverse of `shadow_mode`, which is
-restored.
-
-That inverse holds for responses the server sent, not for every `ScoreResponse`
-you can hold: the SDK's fail-open default sets `baseline_ready`, `shadow_mode`
-**and** `degraded` such that both flags read `false`. It is safe to lean on
-inside this branch only because `duplicate` is never true on that default.
-
-If you do not send `event_id`, `duplicate` is never true and this branch costs
-you nothing. That is a reasonable reason not to send one.
-
-The `blocked` check comes first and deliberately sits outside the guards below.
-`blocked` means you or your spend caps already decided — a manual block or a
-tripped cap — and that decision should not wait on a warm-up window. Folding it
-into the guarded branch is the bug worth avoiding here: during warm-up
-`baseline_ready` is `false`, so a single combined condition would let a blocked
-account straight through.
-
-Three guards on the risk branch, each earning its place:
-
-| Guard | Without it |
-| --- | --- |
-| `baseline_ready` | You enforce during your warm-up window. On a server response it is the inverse of `shadow_mode`, and since the verdict is real and unmasked on this endpoint, it is the only thing stopping you. Do not read the inverse backwards: the SDK's fail-open default sets **both** to `false`, which is what `!degraded` is for |
-| `!degraded` | Harmless — a degraded verdict is `tier: "low"` — but stating it keeps the intent readable when the fail-open default changes |
-| `tier === "high"` | Enforcing on `medium` is a rate-limit decision, not a fraud decision |
-
-During the warm-up window `shadow_mode` is `true` and `baseline_ready` is
-`false`. The verdict itself is real and unmasked — this endpoint never pins it —
-so it is the `baseline_ready` guard, and nothing else, that makes this code safe
-to deploy before you are ready to enforce.
+`tier` is for reporting and review. Do not enforce on it: a `medium` tier is a
+rate-limit decision, not a fraud decision, and your policy already says what to
+do.
 
 ### Every signal you send should be one you measured
 

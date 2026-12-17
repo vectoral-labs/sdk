@@ -202,12 +202,11 @@ export interface ScoreRequest {
    * caller may retry, since it stops one request being billed and recorded
    * twice.
    *
-   * The replay is NOT byte-identical: `baseline_ready` and `blocked` are not
-   * restored and come back `false` however the original came out. `score`,
-   * `tier` and `reasons` ARE restored, so enforce a `duplicate: true` response
-   * on those — a block forces `tier` to `high` before the verdict is stored.
-   * This is also why `score()` does not retry internally even when you set
-   * this.
+   * The replay is NOT byte-identical: `baseline_ready` is not restored and
+   * reads `false`. `score`, `tier`, `reasons`, the `blocked` state and the stored
+   * policy `action` are restored, so the same deny check (`blocked` or
+   * `action === "block"`) works on a `duplicate: true` response. Separately,
+   * `score()` does not retry internally even when you set this.
    */
   event_id?: string;
 }
@@ -238,9 +237,8 @@ export interface ScoreResponse {
    * `account_blocked` vs `spend_cap_exceeded:*`. Do not treat this as proof of
    * fraud; the tier is forced to `high` and the score to `1.0` either way.
    *
-   * A guard that also requires `baseline_ready` is false throughout your
-   * warm-up window, so a combined condition lets a blocked account through.
-   * Check this field on its own, before any risk branch.
+   * Check this field on its own and refuse on it, whatever `baseline_ready`
+   * says.
    */
   blocked?: boolean;
   /**
@@ -348,13 +346,11 @@ export class Inference {
         "/v1/score",
         this.prepare(req),
         // DELIBERATELY false even when `event_id` is set, which is not the
-        // pattern the other endpoints follow. The server's replay response is
-        // built field by field and does not carry `baseline_ready` or
-        // `blocked`, so a replayed verdict reports both as `false` whatever
-        // they really were. Retrying here would therefore turn a timeout into
-        // a verdict that silently fails the usual enforcement guard — worse
-        // than the fail-open zero it was meant to avoid. Revisit when the
-        // replay path returns a complete verdict.
+        // pattern the other endpoints follow. A retry after a timeout may land
+        // on a request the server already recorded, and a replay is not
+        // byte-identical to the original (`baseline_ready` reads `false`), so
+        // the SDK leaves any retry to the caller, who knows whether it is
+        // safe.
         { idempotent: false },
       );
       // See the matching check in registrations.score(): syntactically valid
@@ -362,9 +358,8 @@ export class Inference {
       // the caller a score of `undefined` with `degraded` unset.
       //
       // Every field below is unconditional server-side, and callers branch on
-      // all of them — the documented enforcement guard reads `baseline_ready`,
-      // so a response missing it would read as "not enforcement-grade" and
-      // permit the request while claiming to be healthy.
+      // all of them, so a response missing one would read as healthy while
+      // leaving the caller without the field it branches on.
       //
       // `tier` is checked for being a non-empty string and NOT against a list
       // of known values. Bands are an open scale server-side; an allowlist
@@ -447,6 +442,8 @@ export class Inference {
       salt: cfg.salt,
       saltId: cfg.saltId,
       shareGlobal: cfg.shareGlobal,
+      // The client has no first user message to hash, so the key is your
+      // session_id or nothing. Use promptFingerprintBlock for anything else.
       conversationKey: req.session_id,
     });
     if (!block) return out;

@@ -105,8 +105,28 @@ export interface PromptFingerprintOptions {
   saltId?: string | undefined;
   /** Salted only: also send the global simhash (comparable across customers). */
   shareGlobal?: boolean | undefined;
-  /** Use this as `conversation_key` instead of deriving one from `text`. */
+  /**
+   * Your conversation id, sent as `conversation_key`. Use the same one on every
+   * turn of a chat. An id over 256 UTF-8 bytes is replaced with `c_` plus the
+   * XXH64 of its bytes, so the server does not drop the block.
+   */
   conversationKey?: string | undefined;
+  /**
+   * The conversation's first user message. Used only when `conversationKey` is
+   * not given: the key becomes a hash of this message, with your salt when
+   * salted and with the global seed when unsalted. Pass it on every turn.
+   * Leave both out and the block carries no `conversation_key`.
+   */
+  firstUserMessage?: string | undefined;
+}
+
+const MAX_CONVERSATION_KEY_BYTES = 256;
+
+/** The key as sent: a caller id that is too long for the server is hashed. */
+function wireConversationKey(id: string, seed: bigint): string {
+  const bytes = utf8(id);
+  if (bytes.length <= MAX_CONVERSATION_KEY_BYTES) return id;
+  return "c_" + hex64(xxh64(bytes, seed));
 }
 
 /**
@@ -114,12 +134,16 @@ export interface PromptFingerprintOptions {
  *
  * Unsalted when no salt is given: `salt_id` is `vectoral:unsalted-v1`,
  * `simhash_global` equals `simhash`. Salted when `{ salt, saltId }` is given:
- * `simhash_global` only with `shareGlobal`. Both modes carry a
- * `conversation_key`: your `conversationKey` option when given, else one derived
- * from `text`. `text` should hold the user-authored messages of the request, in
- * order; because that changes every turn, pass a stable `conversationKey`, for
- * example `unsaltedConversationKey(firstUserMessage)`. Returns `undefined` when the text
- * is under the token floor. The text is hashed in-process and never returned.
+ * `simhash_global` only with `shareGlobal`. `text` should hold the
+ * user-authored messages of the request, in order.
+ *
+ * `conversation_key`, in either mode: your `conversationKey` when given, else a
+ * hash of `firstUserMessage` (salted with your salt, or with the global seed
+ * when unsalted), else none. The key must stay the same across the turns of a
+ * chat, so pass your conversation id or the first user message on every turn;
+ * never derive it from `text`, which grows. A salted block never carries a key
+ * hashed without the salt. Returns `undefined` when the text is under the token
+ * floor. The text is hashed in-process and never returned.
  *
  * Pass both `salt` and `saltId`, or neither (both `undefined` is "neither", so
  * `{ salt: process.env.X, saltId: process.env.Y }` gives the unsalted block when
@@ -135,16 +159,22 @@ export function promptFingerprintBlock(
   if (salt === undefined && saltId === undefined) {
     const fp = computeUnsaltedFingerprint(text);
     if (fp.tooShort) return undefined;
-    return {
+    const block: PromptFingerprintWire = {
       v: 1,
       salt_id: UNSALTED_SALT_ID,
       simhash: fp.simhash!,
       exact_hash: fp.exactHash!,
-      conversation_key: opts.conversationKey || unsaltedConversationKey(text),
       minhash: fp.minhashB64!,
       band_keys: fp.bandKeys!,
       simhash_global: fp.simhashGlobal!,
     };
+    const key = opts.conversationKey
+      ? wireConversationKey(opts.conversationKey, GLOBAL_SEED)
+      : opts.firstUserMessage
+        ? unsaltedConversationKey(opts.firstUserMessage)
+        : undefined;
+    if (key !== undefined) block.conversation_key = key;
+    return block;
   }
   if (!salt || !saltId) {
     throw new TypeError(
@@ -167,10 +197,15 @@ export function promptFingerprintBlock(
     salt_id: saltId,
     simhash: fp.simhash!,
     exact_hash: fp.exactHash!,
-    conversation_key: opts.conversationKey || conversationKey(text, salt),
     minhash: fp.minhashB64!,
     band_keys: fp.bandKeys!,
   };
+  const key = opts.conversationKey
+    ? wireConversationKey(opts.conversationKey, saltSeed(salt))
+    : opts.firstUserMessage
+      ? conversationKey(opts.firstUserMessage, salt)
+      : undefined;
+  if (key !== undefined) block.conversation_key = key;
   // A salted block must never present its own simhash as the global one.
   if (fp.simhashGlobal !== undefined && fp.simhashGlobal !== fp.simhash) {
     block.simhash_global = fp.simhashGlobal;
@@ -179,7 +214,7 @@ export function promptFingerprintBlock(
 }
 
 /**
- * Fallback conversation key derived from the first user message:
+ * Salted conversation key derived from the first user message:
  * "c_" + hex64(XXH64(normalized text, tenant seed)).
  */
 export function conversationKey(firstUserMessage: string, salt: string): string {

@@ -1,11 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import {
-  Vectoral,
-  VectoralConfigError,
-  VectoralError,
-  RegistrationTier,
-  unsaltedConversationKey,
-} from "./index.js";
+import { Vectoral, VectoralConfigError, VectoralError, RegistrationTier } from "./index.js";
 
 interface Call {
   url: string;
@@ -318,14 +312,45 @@ describe("inference.score", () => {
     expect(fp["band_keys"]).toHaveLength(16);
   });
 
-  it("unsalted: derives a conversation_key from the text when there is no session_id", async () => {
+  it("omits conversation_key when there is no session_id, in either mode", async () => {
+    for (const fingerprint of [
+      undefined,
+      { salt: "c".repeat(40), saltId: "acme-2026-09-ab12" },
+    ]) {
+      const { fetch, calls } = stubFetch([json(SCORE_OK)]);
+      const v = new Vectoral({ apiKey: "k", fetch, ...(fingerprint ? { fingerprint } : {}) });
+      await v.inference.score({
+        account_id: "u1",
+        request: { prompt_text_to_fingerprint: LONG_PROMPT },
+      });
+      expect(sentFp(calls)).toBeDefined();
+      expect(sentFp(calls)).not.toHaveProperty("conversation_key");
+    }
+  });
+
+  it("a growing multi-turn prompt keeps one conversation_key through session_id", async () => {
+    const keys: unknown[] = [];
+    for (const text of [LONG_PROMPT, `${LONG_PROMPT}\nand now a follow up question please`]) {
+      const { fetch, calls } = stubFetch([json(SCORE_OK)]);
+      const v = new Vectoral({ apiKey: "k", fetch });
+      await v.inference.score({
+        account_id: "u1",
+        session_id: "chat_77",
+        request: { prompt_text_to_fingerprint: text },
+      });
+      keys.push(sentFp(calls)!["conversation_key"]);
+    }
+    expect(keys).toEqual(["chat_77", "chat_77"]);
+  });
+
+  it("replaces a session_id over 256 UTF-8 bytes with a short hash", async () => {
     const { fetch, calls } = stubFetch([json(SCORE_OK)]);
     const v = new Vectoral({ apiKey: "k", fetch });
     await v.inference.score({
       account_id: "u1",
+      session_id: "é".repeat(129),
       request: { prompt_text_to_fingerprint: LONG_PROMPT },
     });
-    expect(sentFp(calls)!["conversation_key"]).toBe(unsaltedConversationKey(LONG_PROMPT));
     expect(sentFp(calls)!["conversation_key"]).toMatch(/^c_[0-9a-f]{16}$/);
   });
 

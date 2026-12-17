@@ -113,9 +113,11 @@ secret behind it changed.
 You do not need to rotate on a schedule. Rotate when the salt is exposed, or
 when your own policy says to. The cost of rotation is real: fingerprints under
 the old salt cannot be matched against ones under the new, so detection quality
-dips until enough new traffic accumulates. Choose a non-empty ID you have not
-used before and that does not start with `vectoral:`. `suggestSaltId()` adds a
-random suffix to the month for this reason.
+dips until enough new traffic accumulates. Pick an ID you have not used before,
+and store it next to the salt. It must not be empty or start with `vectoral:`,
+and the server may reject other IDs it has reserved for your account.
+`suggestSaltId()` gives the month plus a random suffix, such as
+`s_2026_09_3fa1`; it differs on every call, so save the value it printed.
 
 ## `shareGlobal`: a salted client that still shares one field
 

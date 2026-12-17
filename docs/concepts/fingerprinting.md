@@ -95,16 +95,17 @@ from `prompt_text`, which is the Deep Mode field.
 | `exact_hash` | the same normalized text, with digits kept as written, so prompts that differ only in a number get different `exact_hash` values |
 | `simhash` | prompts with similar wording |
 | `minhash` + `band_keys` | efficient near-duplicate lookup at scale |
-| `conversation_key` | turns of the same conversation, so a multi-turn chat is not read as the same prompt repeated. Your `session_id` when you send one, otherwise derived from the text you fingerprint |
+| `conversation_key` | turns of the same conversation, so a multi-turn chat is not read as the same prompt repeated. Your `session_id` when you send one, otherwise a hash of the first user message you pass to `promptFingerprintBlock`, otherwise none |
 | `simhash_global` | in the unsalted block, the same value as `simhash` |
 
 By default the block is unsalted: every hash uses the same fixed seed and
 `salt_id` is `vectoral:unsalted-v1`, so values match across the customers who
 send it. A secret salt of your own is optional: kept secret, it makes a guessed
 prompt harder to check against your salted fields. See [salts](salts.md). To
-keep the turns of one chat together, pass the same `session_id` or
-`conversationKey` every turn, or derive the key from the first user message with
-`unsaltedConversationKey`.
+keep the turns of one chat together, send the same `session_id` on every turn.
+With `promptFingerprintBlock`, pass the same `conversationKey` every turn or the
+chat's first user message as `firstUserMessage`; the helper hashes it with your
+salt when salted and with the global seed when unsalted.
 
 Text under an 8-token floor produces **no fingerprint at all**. There is not
 enough material for a stable digest, and a noisy one is worse than a missing

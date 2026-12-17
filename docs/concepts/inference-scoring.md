@@ -52,13 +52,14 @@ with an `event_id`, or queue it — but do not swallow it.
 never masks or pins its verdict — there is no warm-up window in which it is safe
 to act on the response without thinking.
 
-Two advisory flags come with it, and acting on them is your decision:
+Two advisory flags come with it:
 
-- **`baseline_ready: true`** — we are actively scoring.
-- **`shadow_mode: true`** — you are inside the warm-up window, which is set on
-  your account, not per end-user. The verdict is still the real one, so if you
-  want to observe rather than enforce during warm-up, **you have to branch on
-  this yourself.**
+- **`baseline_ready: true`**: we are actively scoring.
+- **`shadow_mode: true`**: you are inside the warm-up window, which is set on
+  your account, not per end-user. The verdict is still the real one. Do not use
+  these flags to hold back a block: refuse when `blocked` is true or `action` is
+  `block`, as in the example above. On an idempotent replay `baseline_ready`
+  reads `false`; `blocked` and the stored policy `action` are restored.
 
 `algorithm`, `algorithm_version` and `service_version` are diagnostics. Log
 them; do not branch on them. They are opaque strings and new values can appear
@@ -66,8 +67,7 @@ without a version bump.
 
 ## Reasons
 
-`reasons` names the contributing factors from the scoring algorithm, most
-significant first, plus any operational codes. They are for your logs and for support conversations. Log the
+`reasons` names the contributing factors from the scoring algorithm, plus any operational codes. They are for your logs and for support conversations. Log the
 full array; it can include operational codes. To decide whether to deny, use
 `action` and `blocked`, and log `tier` for review.
 
@@ -136,7 +136,7 @@ not deployed `@vectoral-labs/browser`, you will never see one.
 | --- | --- |
 | `account_id` | Required. The join key for all scoring history — stable per end user, not per session |
 | `request.ip` | The IP **your server** observed, from your trusted proxy header. A browser-reported IP is worth nothing |
-| `session_id` | Stored for forensic correlation. It also becomes the prompt fingerprint's `conversation_key`, in the unsalted and the salted block alike; without a `session_id` the SDK derives one from the prompt text |
+| `session_id` | Stored for forensic correlation. The SDK also sends it as the prompt fingerprint's `conversation_key`, in either mode (ids over 256 UTF-8 bytes are hashed down). Without a `session_id` the SDK sends no key |
 | `request.model_requested` | Model-mix features |
 | `request.estimated_prompt_tokens` | Cost projection before the call |
 | `account.first_seen` | Account age; sharply improves early scoring |

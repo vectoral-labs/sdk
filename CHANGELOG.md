@@ -16,10 +16,13 @@ the project follows [Semantic Versioning](https://semver.org/) — with the usua
   `{ salt, saltId }`, `undefined` under the 8-token floor), and
   `computeUnsaltedFingerprint(text)`. The unsalted block uses `salt_id`
   `vectoral:unsalted-v1`, seeds every hash with the global seed, sets
-  `simhash_global` equal to `simhash`, and carries a `conversation_key` like the
-  salted block: your `session_id` or `conversationKey` option when you have one,
-  else `unsaltedConversationKey(text)` ("c_" plus the XXH64 of the normalized
-  text with seed 0), also exported. Verified
+  `simhash_global` equal to `simhash`. Both kinds of block take a
+  `conversation_key`: the `conversationKey` option (the client sends your
+  `session_id`), else a hash of the new `firstUserMessage` option, else none. A
+  salted block hashes with its salt, an unsalted one with the global seed
+  (`unsaltedConversationKey`, also exported), and an id over 256 UTF-8 bytes is
+  replaced with `c_` plus a hash of it so the server does not drop the block.
+  Verified
   against the public cross-language vectors, vendored as
   `fingerprint-test-vectors.json`.
 - `@vectoral-labs/browser`: standalone `<script>` build of the device fingerprint
@@ -60,8 +63,12 @@ the project follows [Semantic Versioning](https://semver.org/) — with the usua
   it turns the client's fingerprinting off with a warning, and
   `promptFingerprintBlock` throws.
 - `@vectoral-labs/sdk`: `suggestSaltId()` now ends in a random suffix
-  (`s_2026_09_3fa1`). Vectoral groups fingerprints by salt ID, so two salts made
-  in the same month need different IDs.
+  (`s_2026_09_3fa1`) and returns a different value on each call; in 0.2.0 it
+  returned `s_2026_09` for the whole month. Vectoral groups fingerprints by salt
+  ID, so two salts made in the same month need different IDs. Store the
+  generated ID with the salt instead of computing it independently on each
+  server. A random suffix makes a repeat unlikely but does not guarantee
+  uniqueness, so keep track of the IDs you have used.
 - `@vectoral-labs/sdk`: `ScoreResponse` now types `action`, `action_reason` and
   `policy_action`.
 - **Minimum Node is now 20.** It was declared as 18, but the test toolchain
