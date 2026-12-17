@@ -71,7 +71,7 @@ for what each is worth.
 | `score` | `[0,1]`. For logging, and for policy layered *on top of* `tier` — **`tier` is not determined by score alone and cannot be recomputed from it** ([why](../concepts/registration-screening.md#score-is-not-the-tier-and-you-cannot-recompute-one-from-the-other)) |
 | `reasons` | Contributing factors plus any operational codes; log them all. Never `null` — `[]` instead |
 | `duplicate` | True on an idempotent replay |
-| `shadow_mode` | True during warm-up, when `tier` is pinned to `0` |
+| `shadow_mode` | True while shadow mode is on for your account. With the Action Policy on it follows the policy's shadow setting, and a suppressed policy block shows as `action: "allow"` with the block in `policy_action` |
 | `degraded` | **True when this is the SDK's fail-open default, not a real answer** |
 | `error` | The underlying `VectoralError`, when `degraded` |
 
@@ -191,8 +191,8 @@ import { generateSalt, suggestSaltId } from "@vectoral-labs/sdk";
 ```
 
 `generateSalt()` returns 32 random bytes as hex. `suggestSaltId()` returns the
-current month plus a random suffix, such as `s_2026_09_3fa1`, and returns a
-different value each call. Both are for bootstrapping and rotation: call them in
+current month plus a random suffix, such as `s_2026_09_3fa1`. Each call draws a
+fresh suffix, which can repeat, so check the ID is not one you have used. Both are for bootstrapping and rotation: call them in
 a one-off script, never at process start, and **store the generated ID next to
 the salt** instead of recomputing it on each server. See
 [salts](../concepts/salts.md).
@@ -220,8 +220,12 @@ The `conversation_key` is your `conversationKey` option, else a hash of
 `firstUserMessage` (with your salt when salted, with the global seed when
 unsalted), else none. It is never derived from `text`, which grows every turn.
 Pass the same `conversationKey`, or the chat's first user message, on every turn.
-An id over 256 UTF-8 bytes is replaced with `c_` plus a hash of it, so the
-server does not drop the block. The automatic client sends your `session_id` as
+A `conversationKey` of 256 UTF-8 bytes or fewer is sent exactly as you pass it, so
+use an opaque conversation id, not one that is itself sensitive (for example a
+hash you computed without your salt). When you want the SDK to hash for you,
+pass `firstUserMessage` instead: it is hashed with your salt when salted. An id
+over 256 bytes is replaced with `c_` plus a hash of it, so the server does not
+drop the block. The automatic client sends your `session_id` as
 the key, or no key when there is none.
 
 ```ts

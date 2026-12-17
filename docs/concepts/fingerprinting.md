@@ -105,7 +105,8 @@ prompt harder to check against your salted fields. See [salts](salts.md). To
 keep the turns of one chat together, send the same `session_id` on every turn.
 With `promptFingerprintBlock`, pass the same `conversationKey` every turn or the
 chat's first user message as `firstUserMessage`; the helper hashes it with your
-salt when salted and with the global seed when unsalted.
+salt when salted and with the global seed when unsalted. A `conversationKey` you
+pass is sent as is, so keep it opaque.
 
 Text under an 8-token floor produces **no fingerprint at all**. There is not
 enough material for a stable digest, and a noisy one is worse than a missing

@@ -98,9 +98,12 @@ budget is tight: it happens after the user already has their answer.
 Refuse on the decision the server returns, as in the wrapper: `blocked` is true,
 or `action` is `block`. Do not gate that decision on `baseline_ready`. A policy
 can be live before warm-up ends, and a block that waits for `baseline_ready`
-lets the request through. If the policy runs in shadow mode, `action` is `allow`
-and `policy_action` shows what it would have done, so the same check is safe to
-deploy before you enforce.
+lets the request through. In policy shadow mode a block the policy would have
+made is suppressed: `action` is `allow` and `policy_action` shows the block. That
+is the only case where the two fields differ like that. An ordinary allow has no
+`policy_action`, and a manual block or an enforced spend cap stays live in shadow
+mode, so `blocked` is still `true`. The same check is therefore safe to deploy
+before you enforce.
 
 **Replays.** If you send an `event_id` and your own caller retries, the second
 response is a replay of the stored verdict, flagged `duplicate: true`. A replay

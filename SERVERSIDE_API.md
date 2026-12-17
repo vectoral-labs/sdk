@@ -165,7 +165,9 @@ must never send one equal to its `simhash`.
 Fingerprint the user-authored messages of the request in order, leaving out
 system and assistant turns. Either kind of block may carry a `conversation_key`
 of at most 256 UTF-8 bytes, so the turns of one chat are not read as the same
-prompt repeated. Use the same conversation ID on every turn, in either mode. If
+prompt repeated. Use the same conversation ID on every turn, in either mode. The ID is sent as
+you give it, so use an opaque ID and never one that is itself sensitive, such as
+an unsalted hash of the first message sent in a salted block. If
 an ID is longer than 256 bytes, send `c_` plus 16 hex digits of the XXH64 of its
 bytes instead, with the block's seed (0 when unsalted, the salt's seed when
 salted), or the server drops the whole block. If you have no ID, derive the key

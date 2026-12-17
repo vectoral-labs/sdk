@@ -49,6 +49,13 @@ the project follows [Semantic Versioning](https://semver.org/) — with the usua
   guessed prompt harder to check, pass `fingerprint: { salt, saltId }`.
   `fingerprint.enabled` is no longer required, and `vectoral.fingerprintingActive`
   is now true by default.
+- `@vectoral-labs/sdk`: **salted clients that send no `session_id` now send no
+  `conversation_key`.** In 0.2.0 the client hashed the prompt text into a
+  conversation key when `session_id` was absent. That key changed with every turn
+  of a growing chat, so the client no longer derives one. To keep a conversation
+  key, send a stable `session_id` on every score call, or precompute the block
+  with `promptFingerprintBlock(text, { salt, saltId, firstUserMessage })` and pass
+  it as `request.prompt_fingerprint`. Unsalted clients behave the same way.
 - `@vectoral-labs/sdk`: **`fingerprint: { enabled: true }` still means salted
   mode.** If you write `enabled: true`, or pass `salt`/`saltId` keys or set the
   `VECTORAL_FINGERPRINT_SALT*` variables, and the salt or `saltId` ends up
@@ -63,12 +70,12 @@ the project follows [Semantic Versioning](https://semver.org/) — with the usua
   it turns the client's fingerprinting off with a warning, and
   `promptFingerprintBlock` throws.
 - `@vectoral-labs/sdk`: `suggestSaltId()` now ends in a random suffix
-  (`s_2026_09_3fa1`) and returns a different value on each call; in 0.2.0 it
-  returned `s_2026_09` for the whole month. Vectoral groups fingerprints by salt
+  (`s_2026_09_3fa1`) and draws a fresh suffix on each call; in 0.2.0 it returned
+  `s_2026_09` for the whole month. Vectoral groups fingerprints by salt
   ID, so two salts made in the same month need different IDs. Store the
   generated ID with the salt instead of computing it independently on each
-  server. A random suffix makes a repeat unlikely but does not guarantee
-  uniqueness, so keep track of the IDs you have used.
+  server. The suffix is four hex digits, so a repeat is possible: check that the
+  ID is not one you have already used.
 - `@vectoral-labs/sdk`: `ScoreResponse` now types `action`, `action_reason` and
   `policy_action`.
 - **Minimum Node is now 20.** It was declared as 18, but the test toolchain

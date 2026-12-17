@@ -107,8 +107,11 @@ export interface PromptFingerprintOptions {
   shareGlobal?: boolean | undefined;
   /**
    * Your conversation id, sent as `conversation_key`. Use the same one on every
-   * turn of a chat. An id over 256 UTF-8 bytes is replaced with `c_` plus the
-   * XXH64 of its bytes, so the server does not drop the block.
+   * turn of a chat. An id of 256 UTF-8 bytes or fewer is sent exactly as you
+   * pass it, so pass an opaque id and never one that is itself sensitive, such as
+   * a hash you computed without your salt. An id over 256 bytes is replaced with
+   * `c_` plus the XXH64 of its bytes (seeded like the block), so the server does
+   * not drop the block.
    */
   conversationKey?: string | undefined;
   /**
@@ -141,8 +144,9 @@ function wireConversationKey(id: string, seed: bigint): string {
  * hash of `firstUserMessage` (salted with your salt, or with the global seed
  * when unsalted), else none. The key must stay the same across the turns of a
  * chat, so pass your conversation id or the first user message on every turn;
- * never derive it from `text`, which grows. A salted block never carries a key
- * hashed without the salt. Returns `undefined` when the text is under the token
+ * never derive it from `text`, which grows. The salted derivation from
+ * `firstUserMessage` always uses your salt. A `conversationKey` you pass is sent
+ * as is when it fits in 256 bytes, so the helper cannot vouch for it. Returns `undefined` when the text is under the token
  * floor. The text is hashed in-process and never returned.
  *
  * Pass both `salt` and `saltId`, or neither (both `undefined` is "neither", so

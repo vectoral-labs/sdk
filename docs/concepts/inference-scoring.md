@@ -55,10 +55,13 @@ to act on the response without thinking.
 Two advisory flags come with it:
 
 - **`baseline_ready: true`**: we are actively scoring.
-- **`shadow_mode: true`**: you are inside the warm-up window, which is set on
-  your account, not per end-user. The verdict is still the real one. Do not use
-  these flags to hold back a block: refuse when `blocked` is true or `action` is
-  `block`, as in the example above. On an idempotent replay `baseline_ready`
+- **`shadow_mode: true`**: shadow mode is on for your account, not per end-user.
+  With the Action Policy on, it follows the policy's own shadow setting, which
+  can end before warm-up does or run past it. The verdict is still the real one,
+  and a suppressed policy block shows as `action: "allow"` with the block in
+  `policy_action`. A manual block or enforced spend cap is not suppressed. Do not
+  use these flags to hold back a block: refuse when `blocked` is true or `action`
+  is `block`, as in the example above. On an idempotent replay `baseline_ready`
   reads `false`; `blocked` and the stored policy `action` are restored.
 
 `algorithm`, `algorithm_version` and `service_version` are diagnostics. Log

@@ -229,7 +229,13 @@ export interface ScoreResponse {
   deep_mode_active: boolean;
   /** True when we are actively scoring: the verdict is live, not masked. */
   baseline_ready: boolean;
-  /** True during the customer's warm-up window. The score is still real. */
+  /**
+   * True while shadow mode is on for your account. With the Action Policy on, it
+   * follows the policy's shadow setting rather than the warm-up window. The score
+   * is still real, and a suppressed policy block appears as `action: "allow"`
+   * with the block in `policy_action`; manual blocks and spend caps are not
+   * suppressed.
+   */
   shadow_mode: boolean;
   /**
    * True when a hard control overrode the verdict — a manual block from the

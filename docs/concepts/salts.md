@@ -117,7 +117,9 @@ dips until enough new traffic accumulates. Pick an ID you have not used before,
 and store it next to the salt. It must not be empty or start with `vectoral:`,
 and the server may reject other IDs it has reserved for your account.
 `suggestSaltId()` gives the month plus a random suffix, such as
-`s_2026_09_3fa1`; it differs on every call, so save the value it printed.
+`s_2026_09_3fa1`. Each call draws a fresh suffix, but the suffix is only four hex
+digits, so a repeat is possible: save the value it printed and check it is not an
+ID you have already used.
 
 ## `shareGlobal`: a salted client that still shares one field
 

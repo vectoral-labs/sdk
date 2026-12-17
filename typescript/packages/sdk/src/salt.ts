@@ -192,8 +192,8 @@ export function generateSalt(): string {
  * A suggested salt id: the current month plus a random suffix, e.g.
  * `s_2026_09_3fa1`. Vectoral groups fingerprints by salt id, so each salt needs
  * an id you have not used before; the suffix keeps two salts made in the same
- * month apart. Store the id you generate next to the salt; a new call returns a
- * different value. The id must not be empty or start with `vectoral:`, and the
+ * month apart. Each call draws a fresh 4-hex-digit suffix, which can repeat, so
+ * check the id is unused and store it next to the salt. The id must not be empty or start with `vectoral:`, and the
  * server may reject other ids it has reserved for your account.
  */
 export function suggestSaltId(now: Date = new Date()): string {
