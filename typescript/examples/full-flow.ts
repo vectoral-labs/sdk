@@ -117,7 +117,7 @@ const verdict = await vectoral.registrations.score({
 });
 console.log(`   tier=${verdict.tier} score=${verdict.score} degraded=${verdict.degraded}`);
 if (verdict.reasons.length) console.log(`   reasons: ${verdict.reasons.join(", ")}`);
-if (verdict.shadow_mode) console.log("   (warm-up window: tier is pinned to 0)");
+if (verdict.shadow_mode) console.log("   (shadow mode is on for this account)");
 
 // Compare, never switch — the tier scale is open-ended.
 if (verdict.tier >= RegistrationTier.StepUp) console.log("   -> would require payment");
