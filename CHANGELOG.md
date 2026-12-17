@@ -11,13 +11,29 @@ the project follows [Semantic Versioning](https://semver.org/) — with the usua
 ## [0.3.0]
 
 `@vectoral-labs/sdk` catches up with the API: the Action Policy, account flags,
-sanctions screening, the registration follow-up calls, and webhooks. Everything
-is additive. No method or field from 0.2.0 was renamed, removed or retyped.
+sanctions screening, the registration follow-up calls, and webhooks. Apart from the
+prompt fingerprint default (under Changed), everything is additive. No method
+or field from 0.2.0 was renamed, removed or retyped.
 `@vectoral-labs/browser` has no changes and moves to 0.3.0 because both packages
 share a version.
 
 ### Added
 
+- `@vectoral-labs/sdk`: unsalted prompt fingerprints. New exports
+  `promptFingerprintBlock(text, opts?)`, which returns the ready-to-send
+  `prompt_fingerprint` block (unsalted without a salt, salted with
+  `{ salt, saltId }`, `undefined` under the minimum length), and
+  `computeUnsaltedFingerprint(text)`. The unsalted block uses `salt_id`
+  `vectoral:unsalted-v1`, seeds every hash with the global seed, sets
+  `simhash_global` equal to `simhash`. Both kinds of block take a
+  `conversation_key`: the `conversationKey` option (the client sends your
+  `session_id`), else a hash of the new `firstUserMessage` option, else none. A
+  salted block hashes with its salt, an unsalted one with the global seed
+  (`unsaltedConversationKey`, also exported), and an id over 256 UTF-8 bytes is
+  replaced with `c_` plus a hash of it so the server does not drop the block.
+  Verified
+  against the public cross-language vectors, vendored as
+  `fingerprint-test-vectors.json`.
 - `inference.score()` returns `action`, `action_reason` and `policy_action`
   when the Action Policy is on for your organisation, and `account` (the flag
   state: `flag_level`, `flag_reasons`, `flag_id`, `flag_since`, `flag_set_by`)
@@ -85,6 +101,54 @@ share a version.
 
 ### Changed
 
+- `@vectoral-labs/sdk`: **prompt fingerprinting is now on by default, and the
+  default block is unsalted (a change from 0.2.0).** In 0.2.0 a
+  client with no fingerprint config stripped `prompt_text_to_fingerprint` and
+  sent nothing. Now, when a score call carries that field and you have not
+  configured a salt, the client sends the unsalted `vectoral:unsalted-v1` block.
+  The prompt text still never leaves the process, but anyone with a guessed
+  prompt can compute the same unsalted hashes and compare them. To stop the
+  client computing one, set `fingerprint: { enabled: false }`, or stop passing
+  `prompt_text_to_fingerprint`. A `request.prompt_fingerprint` you pass in
+  yourself is always sent as is, as in 0.2.0. For a salted block, which makes a
+  guessed prompt harder to check, pass `fingerprint: { salt, saltId }`.
+  `fingerprint.enabled` is no longer required, and `vectoral.fingerprintingActive`
+  is now true by default.
+- `@vectoral-labs/sdk`: **salted clients that send no `session_id` now send no
+  `conversation_key`.** In 0.2.0 the client hashed the prompt text into a
+  conversation key when `session_id` was absent. That key changed with every turn
+  of a growing chat, so the client no longer derives one. To keep a conversation
+  key, send a stable `session_id` on every score call, or precompute the block
+  with `promptFingerprintBlock(text, { salt, saltId, firstUserMessage })` and pass
+  it as `request.prompt_fingerprint`. Unsalted clients behave the same way.
+- `@vectoral-labs/sdk`: **`fingerprint: { enabled: true }` still means salted
+  mode.** If you write `enabled: true`, or pass `salt`/`saltId` keys or set the
+  `VECTORAL_FINGERPRINT_SALT*` variables, and the salt or `saltId` ends up
+  missing or empty (for example an unset environment variable in a deploy), the
+  client turns fingerprinting off and warns, as 0.2.0 did. An `undefined` value
+  first falls back to the standard `VECTORAL_FINGERPRINT_SALT*` variable, as in
+  0.2.0. It never falls back to the unsalted block. For the unsalted block,
+  remove the `fingerprint` config and unset both standard variables.
+- `@vectoral-labs/sdk`: the lowercase prefix `vectoral:` is reserved for salt
+  IDs. The server accepts `vectoral:unsalted-v1` only for the standard unsalted
+  block, so choose a different prefix for your own IDs. A `saltId` starting with
+  it turns the client's fingerprinting off with a warning, and
+  `promptFingerprintBlock` throws.
+- `@vectoral-labs/sdk`: `suggestSaltId()` now ends in a random suffix
+  (`s_2026_09_3fa1`) and draws a fresh suffix on each call; in 0.2.0 it returned
+  `s_2026_09` for the whole month. Vectoral groups fingerprints by salt
+  ID, so two salts made in the same month need different IDs. Store the
+  generated ID with the salt instead of computing it independently on each
+  server. The suffix is four hex digits, so a repeat is possible: check that the
+  ID is not one you have already used.
+- `@vectoral-labs/sdk`: more Chinese, Japanese and Korean prompts are now
+  fingerprinted, salted or unsalted. Text with fewer than 8 whitespace-separated words that contains
+  CJK characters is measured by character: about 12 Chinese or Korean
+  characters, or 24 kana, count as 8 words. The characters that count are the
+  Han, Hiragana, Katakana and Hangul letters of Unicode 16.0. Such a text gets
+  a fingerprint only if all of it fits the 32 KiB input cap, about 8,000
+  unspaced Chinese characters. Fingerprints of text that already had one are
+  unchanged, as is text without CJK characters.
 - Reads (`GET`) and `sensor.verify()` are retried on transient failures. Writes
   keep the 0.2.0 rule: retried only with an `event_id`. That now covers
   `labels.submit()` with an `event_id`, `accounts.recordCommerce()` and
@@ -125,14 +189,6 @@ share a version.
   than replacing it, so it can no longer reduce a `timeoutMs` you configured.
 - `@vectoral-labs/sdk`: an explicit `customerId` now wins over a `VECTORAL_API_KEY`
   found in the environment, instead of throwing "not both".
-- `@vectoral-labs/sdk`: more Chinese, Japanese and Korean prompts are now
-  fingerprinted. Text with fewer than 8 whitespace-separated words that contains
-  CJK characters is measured by character: about 12 Chinese or Korean
-  characters, or 24 kana, count as 8 words. The characters that count are the
-  Han, Hiragana, Katakana and Hangul letters of Unicode 16.0. Such a text gets
-  a fingerprint only if all of it fits the 32 KiB input cap, about 8,000
-  unspaced Chinese characters. Fingerprints of text that already had one are
-  unchanged, as is text without CJK characters.
 
 ### Fixed
 

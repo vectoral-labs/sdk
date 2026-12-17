@@ -4,7 +4,7 @@ import type { Transport } from "../http.js";
 import { VectoralError, notifyError } from "../errors.js";
 import { assertAck } from "../http.js";
 import type { ResolvedFingerprintConfig } from "../salt.js";
-import { computeFingerprint, conversationKey } from "../fingerprint/index.js";
+import { promptFingerprintBlock } from "../fingerprint/index.js";
 import { guardRequest, withWarnings } from "../cardguard.js";
 import type { Guarded } from "../cardguard.js";
 import type {
@@ -28,10 +28,10 @@ export type Tier = "low" | "medium" | "high";
  * SDK release. The `(string & {})` member is what makes that safe: an unlisted
  * code type-checks. It is also why you must not write an exhaustive `switch`
  * over this type, and why `reasons` is for your logs and support conversations
- * rather than for branching. `tier` is the field to act on.
+ * rather than for branching. Log the full array.
  *
- * The algorithm returns at most three, ordered by contribution. Operational
- * codes are added on top, so a response can carry more than three.
+ * Operational codes are added on top of the algorithm's own findings, so a
+ * response can carry several.
  *
  * Listed below by where the code comes from, because the three groups behave
  * differently — an operational code means the verdict was overridden and the
@@ -383,9 +383,9 @@ export interface RequestBlock {
   /** Customer-precomputed embedding (alternative to `prompt_text`). */
   prompt_embedding?: number[];
   /**
-   * LOCAL-ONLY input for prompt fingerprinting. When fingerprinting is
-   * configured, the SDK hashes this in-process and attaches
-   * `prompt_fingerprint`. **This field is always stripped before the request
+   * LOCAL-ONLY input for prompt fingerprinting. The SDK hashes this
+   * in-process and attaches `prompt_fingerprint`: the unsalted block by
+   * default, the salted one when the client has a salt. **This field is always stripped before the request
    * leaves the process** — enabled or not — and is independent of
    * `prompt_text`/Deep Mode.
    */
@@ -425,15 +425,13 @@ export interface ScoreResponse {
   /** Calibrated [0,1] score. 0 = clean, 1 = certain fraud. */
   score: number;
   /**
-   * Banding of `score`: medium at >=0.30, high at >=0.60.
-   *
-   * Not a pure function of `score`. Traffic that trips the automation floor is
-   * lifted from low to medium whatever it scored, so a 0.05 can come back
-   * `medium` — that is the system working, not a bug.
+   * `low`, `medium` or `high`. Use it for reporting. It cannot be recomputed
+   * from `score`, so a low score can come back `medium`; that is expected. To
+   * decide whether to deny a request, use `action` and `blocked`.
    */
   tier: Tier;
   /**
-   * Up to 3 from the scoring algorithm, plus any operational codes. Note that
+   * The scoring algorithm's findings plus any operational codes. Note that
    * `reputation_discount` is appended rather than prepended, so checking only
    * `reasons[0]` for an override will miss it.
    */
@@ -441,7 +439,13 @@ export interface ScoreResponse {
   deep_mode_active: boolean;
   /** True when we are actively scoring: the verdict is live, not masked. */
   baseline_ready: boolean;
-  /** True during the customer's warm-up window. The score is still real. */
+  /**
+   * True while shadow mode is on for your account. With the Action Policy on, it
+   * follows the policy's shadow setting rather than the warm-up window. The score
+   * is still real, and a suppressed policy block appears as `action: "allow"`
+   * with the block in `policy_action`; manual blocks and spend caps are not
+   * suppressed.
+   */
   shadow_mode: boolean;
   /**
    * True when a hard control overrode the verdict — a manual block from the
@@ -628,9 +632,8 @@ export class Inference {
       // the caller a score of `undefined` with `degraded` unset.
       //
       // Every field below is unconditional server-side, and callers branch on
-      // all of them — the documented enforcement guard reads `baseline_ready`,
-      // so a response missing it would read as "not enforcement-grade" and
-      // permit the request while claiming to be healthy.
+      // all of them, so a response missing one would read as healthy while
+      // leaving the caller without the field it branches on.
       //
       // `tier` is checked for being a non-empty string and NOT against a list
       // of known values. Bands are an open scale server-side; an allowlist
@@ -708,55 +711,43 @@ export class Inference {
   /**
    * Consume `prompt_text_to_fingerprint` (always stripped from the wire,
    * enabled or not) and attach the computed block when fingerprinting is
-   * active.
+   * active: the unsalted default, or a salted block when a salt is configured.
    */
   private fingerprint(req: ScoreRequest): ScoreRequest {
     const { prompt_text_to_fingerprint: text, ...rest } = req.request;
     const out: ScoreRequest = { ...req, request: rest };
     const cfg = this.opts.fingerprint;
-    if (!cfg) {
-      if (text !== undefined && text !== "" && !this.warnedMissingFingerprintInput) {
-        this.warnedMissingFingerprintInput = true;
-        this.opts.onWarning?.(
-          "request.prompt_text_to_fingerprint was supplied but prompt " +
-            "fingerprinting is not configured — the text was stripped and no " +
-            "fingerprint was sent. Set `fingerprint: { enabled: true, salt, saltId }`",
-        );
-      }
-      return out;
-    }
+    if (!cfg) return out;
     // A caller who precomputed their own block (a proxy, a batch importer)
     // asked for exactly that. Recomputing over it would silently discard work
     // the docs tell them to do.
     if (rest.prompt_fingerprint !== undefined) return out;
     if (text === undefined || text === "") {
-      if (!this.warnedMissingFingerprintInput) {
+      if (cfg.warnOnMissingText && !this.warnedMissingFingerprintInput) {
         this.warnedMissingFingerprintInput = true;
-        this.opts.onWarning?.(
-          "prompt fingerprinting is configured but this score request has no " +
-            "request.prompt_text_to_fingerprint — no fingerprint sent",
-        );
+        try {
+          this.opts.onWarning?.(
+            "prompt fingerprinting is enabled but this score() call has no " +
+              "request.prompt_text_to_fingerprint, so no fingerprint was sent",
+          );
+        } catch {
+          // A throwing warning callback must not fail the score call.
+        }
       }
       return out;
     }
-    const fp = computeFingerprint(text, cfg.salt, {
-      minHash: true,
-      global: cfg.shareGlobal,
-    });
     // Under the minimum length (8 words, or the CJK equivalent) there is not
     // enough text for a stable fingerprint, and text under 8 words but over the
     // input cap would be hashed only in part; send nothing in either case.
-    if (fp.tooShort) return out;
-    const block: PromptFingerprintBlock = {
-      v: 1,
-      salt_id: cfg.saltId,
-      simhash: fp.simhash!,
-      exact_hash: fp.exactHash!,
-      conversation_key: req.session_id ?? conversationKey(text, cfg.salt),
-      minhash: fp.minhashB64!,
-      band_keys: fp.bandKeys!,
-    };
-    if (cfg.shareGlobal) block.simhash_global = fp.simhashGlobal!;
+    const block = promptFingerprintBlock(text, {
+      salt: cfg.salt,
+      saltId: cfg.saltId,
+      shareGlobal: cfg.shareGlobal,
+      // The client has no first user message to hash, so the key is your
+      // session_id or nothing. Use promptFingerprintBlock for anything else.
+      conversationKey: req.session_id,
+    });
+    if (!block) return out;
     out.request = { ...rest, prompt_fingerprint: block };
     return out;
   }
