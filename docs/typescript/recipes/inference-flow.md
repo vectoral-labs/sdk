@@ -45,11 +45,20 @@ export async function guardedCompletion(req: Request, prompt: string) {
     },
   });
 
-  // Refuse on the returned decision, whatever `baseline_ready` says and whether
-  // or not this is a replay. `blocked` covers a manual block or a tripped spend
-  // cap; `action` is your Action Policy's decision. Log `tier` for review. With
-  // no Action Policy, follow your organisation's approved enforcement policy.
+  // Refuse on the returned decision, whatever `baseline_ready` says. `blocked`
+  // covers a manual block or a tripped spend cap; `action` is your Action
+  // Policy's decision. Log `tier` for review. With no Action Policy, follow
+  // your organisation's approved enforcement policy.
   if (verdict.blocked || verdict.action === "block") {
+    throw new AbuseError(verdict.reasons);
+  }
+  // A replay (`duplicate: true`) from an older server without the Action
+  // Policy can say `blocked: false` for a blocked account. The block still
+  // names itself in `reasons`, so check those on a replay too.
+  if (
+    verdict.duplicate &&
+    verdict.reasons.some((r) => r === "account_blocked" || r.startsWith("spend_cap_exceeded"))
+  ) {
     throw new AbuseError(verdict.reasons);
   }
 
@@ -108,7 +117,9 @@ before you enforce.
 **Replays.** If you send an `event_id` and your own caller retries, the second
 response is a replay of the stored verdict, flagged `duplicate: true`. A replay
 carries the stored `blocked` state and the stored policy `action` when there was
-one, so the check above works unchanged. It does not restore `baseline_ready`,
+one. On an older server without the Action Policy, a replayed block can say
+`blocked: false`, which is why the recipe also checks `reasons` on a replay. A
+replay does not restore `baseline_ready`,
 which reads `false`, another reason not to gate on it. Keep `score()`'s
 no-retry behaviour separate from this: the SDK never retries `score()`
 internally, even with an `event_id`, because a timed-out call may still have been

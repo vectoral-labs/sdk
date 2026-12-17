@@ -62,7 +62,11 @@ Two advisory flags come with it:
   `policy_action`. A manual block or enforced spend cap is not suppressed. Do not
   use these flags to hold back a block: refuse when `blocked` is true or `action`
   is `block`, as in the example above. On an idempotent replay `baseline_ready`
-  reads `false`; `blocked` and the stored policy `action` are restored.
+  reads `false`; `blocked` and the stored policy `action` are restored, except
+  that an older server without the Action Policy can replay a blocked call with
+  `blocked: false`. The block's code (`account_blocked`, or one starting with
+  `spend_cap_exceeded`) is still in `reasons`, so on a `duplicate: true`
+  response refuse on those codes too.
 
 `algorithm`, `algorithm_version` and `service_version` are diagnostics. Log
 them; do not branch on them. They are opaque strings and new values can appear

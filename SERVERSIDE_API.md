@@ -362,7 +362,10 @@ against a freshly-loaded history; you would be measuring a column of zeros. Use
   replays the stored verdict instead of scoring twice. A replay carries the
   stored `blocked` state and the stored policy `action` when there was one, so the
   same deny check works. It does not restore `baseline_ready`, which reads
-  `false`.
+  `false`. One exception: an older server without the Action Policy can replay a
+  blocked call with `blocked: false`. The block's code (`account_blocked`, or one
+  starting with `spend_cap_exceeded`) is still in `reasons`, so on a replay
+  refuse on those codes as well.
 
 ## Browser-side signals
 
