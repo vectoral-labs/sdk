@@ -69,9 +69,9 @@ for what each is worth.
 | `registration_id` | Pass to `identity.linkRegistration()`. `null` when `degraded` |
 | `tier` | Open ordered scale. **Compare, never switch** |
 | `score` | `[0,1]`. For logging, and for policy layered *on top of* `tier` — **`tier` is not determined by score alone and cannot be recomputed from it** ([why](../concepts/registration-screening.md#score-is-not-the-tier-and-you-cannot-recompute-one-from-the-other)) |
-| `reasons` | Contributing factors plus any operational codes; log them all. Never `null` — `[]` instead |
+| `reasons` | Up to three, most significant first. Never `null` — `[]` instead |
 | `duplicate` | True on an idempotent replay |
-| `shadow_mode` | True while shadow mode is on for your account. With the Action Policy on it follows the policy's shadow setting, and a suppressed policy block shows as `action: "allow"` with the block in `policy_action` |
+| `shadow_mode` | True during the warm-up window, when `tier` is pinned to `0`. A registration verdict carries no `action` or `policy_action` |
 | `degraded` | **True when this is the SDK's fail-open default, not a real answer** |
 | `error` | The underlying `VectoralError`, when `degraded` |
 
@@ -101,6 +101,14 @@ Returns `score`, `tier` (`"low" | "medium" | "high"`; use it for reporting, and
 `action` and `blocked` to decide whether to deny), `reasons`,
 `baseline_ready`, `shadow_mode`, `deep_mode_active`, and on a fail-open failure
 `degraded: true`.
+
+For inference scoring, `shadow_mode` is true while shadow mode is on for your
+account. With the Action Policy on, it follows the policy's shadow setting rather
+than the warm-up window. In that state a policy block the server would have made
+is suppressed: `action` is `"allow"` and `policy_action` holds the block.
+`action`, `action_reason` and `policy_action` come back only from
+`inference.score()`; a registration verdict has none of them. A manual block or
+an enforced spend cap is not suppressed, so check `blocked` as well.
 
 `request.prompt_text_to_fingerprint` is **always stripped from the wire**, in
 either mode and with fingerprinting off, and your request object is never
