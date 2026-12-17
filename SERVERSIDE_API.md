@@ -158,11 +158,17 @@ undetectable, so send them. `band_keys` is 16 signed 64-bit integers written as
 decimal strings, and `minhash` is the base64 of 128 bytes.
 
 The default block is **unsalted**: every hash uses the same fixed seed,
-`salt_id` is `vectoral:unsalted-v1`, `simhash_global` is present and equal to
-`simhash`, and there is no `conversation_key`. A secret salt of your own, with a
-`salt_id` you choose for its era, is an optional upgrade that stops anyone who
-can guess a prompt from confirming it against the fingerprint. A salted block
-has a `conversation_key` and must not send `simhash_global` equal to `simhash`.
+`salt_id` is `vectoral:unsalted-v1`, and `simhash_global` is present and equal to
+`simhash`. A secret salt of your own, with a `salt_id` you choose for its era, is
+an optional upgrade that stops anyone who can guess a prompt from confirming it
+against the fingerprint. A salted block has no `simhash_global` unless you share
+it deliberately, and must never send one equal to its `simhash`.
+
+Both kinds carry a `conversation_key`, so the turns of one chat are not read as
+the same prompt repeated. Send your own conversation or session id when you have
+one. Otherwise derive it from the first user message: `c_` plus 16 hex digits of
+the XXH64 of the normalized tokens joined by single spaces, seeded with 0 when
+unsalted and with the salt's seed when salted.
 Vectoral never generates or stores your salt.
 
 In TypeScript, `promptFingerprintBlock(text)` from `@vectoral-labs/sdk` builds

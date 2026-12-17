@@ -16,7 +16,10 @@ the project follows [Semantic Versioning](https://semver.org/) — with the usua
   `{ salt, saltId }`, `undefined` under the 8-token floor), and
   `computeUnsaltedFingerprint(text)`. The unsalted block uses `salt_id`
   `vectoral:unsalted-v1`, seeds every hash with the global seed, sets
-  `simhash_global` equal to `simhash`, and has no `conversation_key`. Verified
+  `simhash_global` equal to `simhash`, and carries a `conversation_key` like the
+  salted block: your `session_id` or `conversationKey` option when you have one,
+  else `unsaltedConversationKey(text)` ("c_" plus the XXH64 of the normalized
+  text with seed 0), also exported. Verified
   against the public cross-language vectors, vendored as
   `fingerprint-test-vectors.json`.
 - `@vectoral-labs/browser`: standalone `<script>` build of the device fingerprint

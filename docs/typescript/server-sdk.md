@@ -209,14 +209,19 @@ const salted = promptFingerprintBlock(promptText, { salt, saltId: "acme-2026-09"
 
 `promptFingerprintBlock(text, opts?)` returns the wire block, or `undefined`
 when the text is under the 8-token floor. Without `salt` it is the unsalted
-block (`salt_id` `vectoral:unsalted-v1`, `simhash_global` equal to `simhash`, no
-`conversation_key`). With `{ salt, saltId }` it is the salted block, with a
-`conversation_key` and no `simhash_global` unless you pass `shareGlobal`. It
-throws when only one of `salt` and `saltId` is set, when either is empty, or when
-`saltId` starts with the reserved `vectoral:` prefix.
+block (`salt_id` `vectoral:unsalted-v1`, `simhash_global` equal to `simhash`).
+With `{ salt, saltId }` it is the salted block, with no `simhash_global` unless
+you pass `shareGlobal`. Both carry a `conversation_key`: your `conversationKey`
+option, else one derived from the text (salted with your salt, or with seed 0
+when unsalted). To keep the turns of one chat together, pass the same
+`conversationKey` every turn, or the first user message as the text.
+
+It throws when only one of `salt` and `saltId` is set, when either is empty, or
+when `saltId` starts with the reserved `vectoral:` prefix.
 
 Use it for integrations that precompute fingerprints (a proxy, a batch
 importer) and attach `request.prompt_fingerprint` themselves. Most callers
 should use `prompt_text_to_fingerprint` and let the SDK do it.
 `computeUnsaltedFingerprint(text)`, `computeFingerprint(text, salt, opts)` and
-`conversationKey(text, salt)` are the lower-level pieces.
+`conversationKey(text, salt)` and `unsaltedConversationKey(text)` are the
+lower-level pieces.

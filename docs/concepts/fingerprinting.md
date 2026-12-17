@@ -95,7 +95,7 @@ from `prompt_text`, which is the Deep Mode field.
 | `exact_hash` | the same normalized text, with digits kept as written, so prompts that differ only in a number get different `exact_hash` values |
 | `simhash` | near-identical prompts — reworded, renamed, lightly edited |
 | `minhash` + `band_keys` | efficient near-duplicate lookup at scale |
-| `conversation_key` | messages belonging to the same conversation (salted block only) |
+| `conversation_key` | messages belonging to the same conversation, so a multi-turn chat is not read as the same prompt repeated. Your `session_id` when you send one, otherwise derived from the prompt text |
 | `simhash_global` | in the unsalted block, the same value as `simhash` |
 
 By default the block is unsalted: every hash uses the same fixed seed and

@@ -1,5 +1,11 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { Vectoral, VectoralConfigError, VectoralError, RegistrationTier } from "./index.js";
+import {
+  Vectoral,
+  VectoralConfigError,
+  VectoralError,
+  RegistrationTier,
+  unsaltedConversationKey,
+} from "./index.js";
 
 interface Call {
   url: string;
@@ -308,8 +314,19 @@ describe("inference.score", () => {
     const fp = sentFp(calls)!;
     expect(fp).toMatchObject({ v: 1, salt_id: "vectoral:unsalted-v1" });
     expect(fp["simhash_global"]).toBe(fp["simhash"]);
-    expect(fp).not.toHaveProperty("conversation_key");
+    expect(fp["conversation_key"]).toBe("sess_9");
     expect(fp["band_keys"]).toHaveLength(16);
+  });
+
+  it("unsalted: derives a conversation_key from the text when there is no session_id", async () => {
+    const { fetch, calls } = stubFetch([json(SCORE_OK)]);
+    const v = new Vectoral({ apiKey: "k", fetch });
+    await v.inference.score({
+      account_id: "u1",
+      request: { prompt_text_to_fingerprint: LONG_PROMPT },
+    });
+    expect(sentFp(calls)!["conversation_key"]).toBe(unsaltedConversationKey(LONG_PROMPT));
+    expect(sentFp(calls)!["conversation_key"]).toMatch(/^c_[0-9a-f]{16}$/);
   });
 
   it("sends nothing without text, and nothing when enabled is false", async () => {

@@ -136,7 +136,7 @@ not deployed `@vectoral-labs/browser`, you will never see one.
 | --- | --- |
 | `account_id` | Required. The join key for all scoring history — stable per end user, not per session |
 | `request.ip` | The IP **your server** observed, from your trusted proxy header. A browser-reported IP is worth nothing |
-| `session_id` | Stored for forensic correlation. With a salted prompt fingerprint it also becomes the block's `conversation_key`; the unsalted block has none |
+| `session_id` | Stored for forensic correlation. It also becomes the prompt fingerprint's `conversation_key`, in the unsalted and the salted block alike; without a `session_id` the SDK derives one from the prompt text |
 | `request.model_requested` | Model-mix features |
 | `request.estimated_prompt_tokens` | Cost projection before the call |
 | `account.first_seen` | Account age; sharply improves early scoring |

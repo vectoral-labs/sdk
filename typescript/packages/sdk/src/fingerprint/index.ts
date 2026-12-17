@@ -105,7 +105,7 @@ export interface PromptFingerprintOptions {
   saltId?: string | undefined;
   /** Salted only: also send the global simhash (comparable across customers). */
   shareGlobal?: boolean | undefined;
-  /** Salted only: use this as `conversation_key` instead of deriving one. Ignored when unsalted. */
+  /** Use this as `conversation_key` instead of deriving one from `text`. */
   conversationKey?: string | undefined;
 }
 
@@ -113,9 +113,11 @@ export interface PromptFingerprintOptions {
  * Build the ready-to-send `prompt_fingerprint` block for `text`.
  *
  * Unsalted when no salt is given: `salt_id` is `vectoral:unsalted-v1`,
- * `simhash_global` equals `simhash`, no `conversation_key`. Salted when
- * `{ salt, saltId }` is given: `conversation_key` included, and
- * `simhash_global` only with `shareGlobal`. Returns `undefined` when the text
+ * `simhash_global` equals `simhash`. Salted when `{ salt, saltId }` is given:
+ * `simhash_global` only with `shareGlobal`. Both modes carry a
+ * `conversation_key`: your `conversationKey` option when given, else one derived
+ * from `text` (pass the conversation's first user message to get a key that is
+ * stable across its turns). Returns `undefined` when the text
  * is under the token floor. The text is hashed in-process and never returned.
  *
  * Pass both `salt` and `saltId`, or neither (both `undefined` is "neither", so
@@ -137,6 +139,7 @@ export function promptFingerprintBlock(
       salt_id: UNSALTED_SALT_ID,
       simhash: fp.simhash!,
       exact_hash: fp.exactHash!,
+      conversation_key: opts.conversationKey || unsaltedConversationKey(text),
       minhash: fp.minhashB64!,
       band_keys: fp.bandKeys!,
       simhash_global: fp.simhashGlobal!,
@@ -181,4 +184,13 @@ export function promptFingerprintBlock(
 export function conversationKey(firstUserMessage: string, salt: string): string {
   const tokens = normalizeTokens(firstUserMessage, true);
   return "c_" + hex64(xxh64(utf8(tokens.join(" ")), saltSeed(salt)));
+}
+
+/**
+ * Unsalted fallback conversation key, the counterpart of `conversationKey` with
+ * the global seed: "c_" + hex64(XXH64(normalized text, 0)).
+ */
+export function unsaltedConversationKey(firstUserMessage: string): string {
+  const tokens = normalizeTokens(firstUserMessage, true);
+  return "c_" + hex64(xxh64(utf8(tokens.join(" ")), GLOBAL_SEED));
 }

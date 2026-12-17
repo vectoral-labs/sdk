@@ -55,6 +55,7 @@ export {
   computeUnsaltedFingerprint,
   promptFingerprintBlock,
   conversationKey,
+  unsaltedConversationKey,
   UNSALTED_SALT_ID,
   RESERVED_SALT_ID_PREFIX,
 } from "./fingerprint/index.js";
