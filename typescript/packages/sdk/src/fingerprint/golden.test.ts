@@ -136,16 +136,8 @@ describe("public vectors (fingerprint-test-vectors.json)", () => {
         expect(got).toBeUndefined();
         return;
       }
-      if (c.mode === "unsalted" && !("conversation_key" in c.block)) {
-        // Vectors from before unsalted blocks carried a conversation_key: every
-        // other field must still match, and the key must be the unsalted
-        // fallback. Drops out once the vectors file includes the field.
-        const { conversation_key, ...rest } = got!;
-        expect(rest).toEqual(c.block);
-        expect(conversation_key).toBe(unsaltedConversationKey(c.text));
-      } else {
-        expect(got).toEqual(c.block);
-      }
+      expect(got).toEqual(c.block);
+      if (c.mode === "unsalted") expect(got!.conversation_key).toBe(unsaltedConversationKey(c.text));
       if (c.mode === "salted") expect(got).not.toHaveProperty("simhash_global");
     });
   }

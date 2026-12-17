@@ -1,6 +1,6 @@
 {
  "version": 1,
- "description": "Test vectors for the prompt_fingerprint v1 block, generated from the normative Go implementation. Per case: text in, expected block out (null when the normalized text has fewer than 8 tokens: send no block). Pipeline: NFKC, full Unicode lowercase, ASCII digit runs bucketed (1->0, 2-3->00, 4+->000), split on Unicode whitespace, keep the head up to 32768 bytes of space-joined tokens, then word 3-gram shingles (deduplicated, first-occurrence order). simhash and minhash hash the shingles; exact_hash hashes exact_input, the same pipeline WITHOUT digit bucketing, joined by single spaces. Every hash is xxHash64 with the case's seed. unsalted: seed is 0, salt_id is vectoral:unsalted-v1, simhash_global equals simhash, no conversation_key. salted: seed is xxHash64(UTF-8 salt, seed 0), no simhash_global, conversation_key included (as the SDKs send it: c_ + 16 hex of xxHash64 of the digit-bucketed tokens joined by spaces, same seed). intermediate lists tokens and exact_input only up to a cap (token_count and shingle_count are always complete).",
+ "description": "Test vectors for the prompt_fingerprint v1 block, generated from the normative Go implementation. Per case: text in, expected block out (null when the normalized text has fewer than 8 tokens: send no block). Pipeline: NFKC, full Unicode lowercase, ASCII digit runs bucketed (1->0, 2-3->00, 4+->000), split on Unicode whitespace, keep the head up to 32768 bytes of space-joined tokens, then word 3-gram shingles (deduplicated, first-occurrence order). simhash and minhash hash the shingles; exact_hash hashes exact_input, the same pipeline WITHOUT digit bucketing, joined by single spaces. Every hash is xxHash64 with the case's seed. unsalted: seed is 0, salt_id is vectoral:unsalted-v1, simhash_global equals simhash, conversation_key included (the caller's session id when it has one, else c_ + 16 hex of xxHash64 of the digit-bucketed tokens of the first user message joined by spaces, seed 0). salted: seed is xxHash64(UTF-8 salt, seed 0), no simhash_global, conversation_key included (the same fallback with the salt seed). Vector texts stand for the first user message. intermediate lists tokens and exact_input only up to a cap (token_count and shingle_count are always complete).",
  "cases": [
   {
    "name": "unsalted/golden_ascii_basic",
@@ -30,7 +30,8 @@
      "-226573968920364402",
      "2369059437483997279"
     ],
-    "simhash_global": "0049d09016e40081"
+    "simhash_global": "0049d09016e40081",
+    "conversation_key": "c_694f942a13279fd7"
    },
    "intermediate": {
     "token_count": 10,
@@ -134,7 +135,8 @@
      "2308211830083047872",
      "4917080115734853434"
     ],
-    "simhash_global": "5cd2b45a7d426ea8"
+    "simhash_global": "5cd2b45a7d426ea8",
+    "conversation_key": "c_27be5da2cc3a9eae"
    },
    "intermediate": {
     "token_count": 11,
@@ -240,7 +242,8 @@
      "-5342524192620156683",
      "-2344846690743728202"
     ],
-    "simhash_global": "db5070210c8e5402"
+    "simhash_global": "db5070210c8e5402",
+    "conversation_key": "c_9abb4ce4fb69ed9e"
    },
    "intermediate": {
     "token_count": 12,
@@ -348,7 +351,8 @@
      "620940328403025694",
      "-3319963695903852162"
     ],
-    "simhash_global": "696d1151960b0a93"
+    "simhash_global": "696d1151960b0a93",
+    "conversation_key": "c_bbe8764449e31549"
    },
    "intermediate": {
     "token_count": 11,
@@ -454,7 +458,8 @@
      "290606294576464657",
      "5004181336651346701"
     ],
-    "simhash_global": "8a06268b72290302"
+    "simhash_global": "8a06268b72290302",
+    "conversation_key": "c_cd7dbde83bc6cb88"
    },
    "intermediate": {
     "token_count": 8,
@@ -554,7 +559,8 @@
      "-1681667964748887771",
      "6505030265132704016"
     ],
-    "simhash_global": "82042ab0108c498f"
+    "simhash_global": "82042ab0108c498f",
+    "conversation_key": "c_fef111ee6ce85309"
    },
    "intermediate": {
     "token_count": 8,
@@ -654,7 +660,8 @@
      "851792140499489052",
      "1620598712316212031"
     ],
-    "simhash_global": "4b31908ac3e00455"
+    "simhash_global": "4b31908ac3e00455",
+    "conversation_key": "c_e71f73443d5f0d4f"
    },
    "intermediate": {
     "token_count": 10,
@@ -758,7 +765,8 @@
      "1931057655591689854",
      "-1987075042829737816"
     ],
-    "simhash_global": "a80a008006804300"
+    "simhash_global": "a80a008006804300",
+    "conversation_key": "c_d46a1de1d933ad8e"
    },
    "intermediate": {
     "token_count": 14,
@@ -870,7 +878,8 @@
      "-1589253410122000392",
      "-5346835417414657971"
     ],
-    "simhash_global": "2dc80c7f605c307b"
+    "simhash_global": "2dc80c7f605c307b",
+    "conversation_key": "c_ac578170bbaa7bc5"
    },
    "intermediate": {
     "token_count": 48,
@@ -1050,7 +1059,8 @@
      "735888709537963953",
      "3768118884260940878"
     ],
-    "simhash_global": "0069ff26c2c18c78"
+    "simhash_global": "0069ff26c2c18c78",
+    "conversation_key": "c_5d73c85f2d07ea09"
    },
    "intermediate": {
     "token_count": 39,
@@ -1212,7 +1222,8 @@
      "-3571282727419626435",
      "-6350610983712582800"
     ],
-    "simhash_global": "85630698cf4e8882"
+    "simhash_global": "85630698cf4e8882",
+    "conversation_key": "c_e0d1655261c1a265"
    },
    "intermediate": {
     "token_count": 36,
@@ -1289,7 +1300,8 @@
      "-6637395520601317295",
      "5402244360902401321"
     ],
-    "simhash_global": "0632035a2e0513b7"
+    "simhash_global": "0632035a2e0513b7",
+    "conversation_key": "c_b704a346be6ecef5"
    },
    "intermediate": {
     "token_count": 8,
@@ -1389,7 +1401,8 @@
      "5963255902580736890",
      "-5908518221824361972"
     ],
-    "simhash_global": "e74f51c204a35279"
+    "simhash_global": "e74f51c204a35279",
+    "conversation_key": "c_d75b7c66dc6f9c8c"
    },
    "intermediate": {
     "token_count": 25,
@@ -1523,7 +1536,8 @@
      "4866088623402525687",
      "2023222219339358424"
     ],
-    "simhash_global": "b059283921662c6d"
+    "simhash_global": "b059283921662c6d",
+    "conversation_key": "c_adf2dfb98383d1c6"
    },
    "intermediate": {
     "token_count": 14,
@@ -1578,7 +1592,8 @@
      "7488089816980472454",
      "-1297682079199626023"
     ],
-    "simhash_global": "b15f05d521e26d3d"
+    "simhash_global": "b15f05d521e26d3d",
+    "conversation_key": "c_0f404e3c53c3ff7b"
    },
    "intermediate": {
     "token_count": 14,
@@ -1633,7 +1648,8 @@
      "-5235708871811354734",
      "-2343673903176561784"
     ],
-    "simhash_global": "25a4f1d991a4c7bf"
+    "simhash_global": "25a4f1d991a4c7bf",
+    "conversation_key": "c_819add1e41e7b3e3"
    },
    "intermediate": {
     "token_count": 23,
@@ -1763,7 +1779,8 @@
      "4103219131772569842",
      "3029537106264794541"
     ],
-    "simhash_global": "75bcbd6b992dd6b9"
+    "simhash_global": "75bcbd6b992dd6b9",
+    "conversation_key": "c_19760b297ca3eeed"
    },
    "intermediate": {
     "token_count": 23,
@@ -1827,7 +1844,8 @@
      "8845300380843248191",
      "-3219176199984170888"
     ],
-    "simhash_global": "672360a7f35c3e19"
+    "simhash_global": "672360a7f35c3e19",
+    "conversation_key": "c_7656bf5f64b061a2"
    },
    "intermediate": {
     "token_count": 23,
@@ -1957,7 +1975,8 @@
      "2308211830083047872",
      "4917080115734853434"
     ],
-    "simhash_global": "5cd2b45a7d426ea8"
+    "simhash_global": "5cd2b45a7d426ea8",
+    "conversation_key": "c_27be5da2cc3a9eae"
    },
    "intermediate": {
     "token_count": 11,
@@ -2009,7 +2028,8 @@
      "2308211830083047872",
      "4917080115734853434"
     ],
-    "simhash_global": "5cd2b45a7d426ea8"
+    "simhash_global": "5cd2b45a7d426ea8",
+    "conversation_key": "c_27be5da2cc3a9eae"
    },
    "intermediate": {
     "token_count": 11,
@@ -2061,7 +2081,8 @@
      "2530467849983133053",
      "4817888166595993037"
     ],
-    "simhash_global": "9a03b8226422a91a"
+    "simhash_global": "9a03b8226422a91a",
+    "conversation_key": "c_12c802672bb550da"
    },
    "intermediate": {
     "token_count": 16,
@@ -2118,7 +2139,8 @@
      "-226573968920364402",
      "2369059437483997279"
     ],
-    "simhash_global": "0049d09016e40081"
+    "simhash_global": "0049d09016e40081",
+    "conversation_key": "c_694f942a13279fd7"
    },
    "intermediate": {
     "token_count": 10,
@@ -2169,7 +2191,8 @@
      "-226573968920364402",
      "2369059437483997279"
     ],
-    "simhash_global": "0049d09016e40081"
+    "simhash_global": "0049d09016e40081",
+    "conversation_key": "c_694f942a13279fd7"
    },
    "intermediate": {
     "token_count": 10,
@@ -2273,7 +2296,8 @@
      "-226573968920364402",
      "2369059437483997279"
     ],
-    "simhash_global": "0049d09016e40081"
+    "simhash_global": "0049d09016e40081",
+    "conversation_key": "c_694f942a13279fd7"
    },
    "intermediate": {
     "token_count": 10,
@@ -2324,7 +2348,8 @@
      "1732759034713158575",
      "-6794897788185599219"
     ],
-    "simhash_global": "dedae95f2c812fc5"
+    "simhash_global": "dedae95f2c812fc5",
+    "conversation_key": "c_fdd502293f5711ad"
    },
    "intermediate": {
     "token_count": 15,
@@ -2380,7 +2405,8 @@
      "-5642563766847074554",
      "-2615268543899599058"
     ],
-    "simhash_global": "ca033107f8118a0a"
+    "simhash_global": "ca033107f8118a0a",
+    "conversation_key": "c_26d75e32160820cd"
    },
    "intermediate": {
     "token_count": 8,
@@ -2528,7 +2554,8 @@
      "3783157361982966972",
      "5998299757046541377"
     ],
-    "simhash_global": "00cbf677e8639b9a"
+    "simhash_global": "00cbf677e8639b9a",
+    "conversation_key": "c_d84a4ee54a0adb25"
    },
    "intermediate": {
     "token_count": 8,
@@ -2644,7 +2671,8 @@
      "6421855849653753983",
      "7865292315146489251"
     ],
-    "simhash_global": "56375e9221418ecd"
+    "simhash_global": "56375e9221418ecd",
+    "conversation_key": "c_eaad31768cec89f8"
    },
    "intermediate": {
     "token_count": 1738,
@@ -2749,7 +2777,8 @@
      "6421855849653753983",
      "7865292315146489251"
     ],
-    "simhash_global": "56375c8220418e45"
+    "simhash_global": "56375c8220418e45",
+    "conversation_key": "c_4403b86af1d3e72a"
    },
    "intermediate": {
     "token_count": 5611,
@@ -2961,7 +2990,8 @@
      "2011068170976081414",
      "-6794897788185599219"
     ],
-    "simhash_global": "de9eea47ae914f97"
+    "simhash_global": "de9eea47ae914f97",
+    "conversation_key": "c_62ab5487fa946960"
    },
    "intermediate": {
     "token_count": 540,
