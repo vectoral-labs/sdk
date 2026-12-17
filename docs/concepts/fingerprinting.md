@@ -100,9 +100,23 @@ from `prompt_text`, which is the Deep Mode field.
 | `conversation_key` | messages belonging to the same conversation |
 | `simhash_global` | the same, comparable across customers (opt-in) |
 
-Text under an 8-token floor produces **no fingerprint at all**. There is not
-enough material for a stable digest, and a noisy one is worse than a missing
-one.
+Very short text produces **no fingerprint at all**. There is not enough
+material for a stable digest, and a noisy one is worse than a missing one.
+
+The floor is 8 whitespace-separated words. Chinese and Japanese are written
+without spaces, so text containing Chinese, Japanese or Korean characters that
+has fewer than 8 words is measured by character instead: about 12 Chinese or
+Korean characters, or 24 Japanese kana, count as the same 8 words, and the two
+can be mixed with each other and with spaced words. The characters that count
+are the letters of the Han, Hiragana, Katakana and Hangul scripts as of Unicode
+16.0. Iteration and length marks such as 々 and ー are not among them, and a
+Hangul jamo on its own counts half as much as a syllable. Anything else attached
+to those characters without a space (a Latin word, digits, punctuation) does not
+count toward the floor.
+
+Under 8 words, a text gets a fingerprint only if all of it fits the 32 KiB input
+cap, both as words and with every character split out. That is about 8,000
+unspaced Chinese characters; a longer one gets no fingerprint.
 
 ### Cross-language correctness
 
@@ -115,3 +129,10 @@ vector must reproduce bit-exactly.
 TypeScript — they are the contract, and a fingerprint that disagrees across
 languages is a fingerprint that matches nothing. Refresh them from the Go repo
 with `scripts/sync-fingerprint-vectors.sh`.
+
+**One difference is temporary.** The Go implementation does not yet have the
+character-based fallback for Chinese, Japanese and Korean described above, so
+text under 8 words that this SDK now fingerprints is `too_short` there. The
+golden vectors cover only the path both share. The fallback is pinned by this
+SDK's own tests until the normative implementation adopts the same rule and the
+vectors are re-synced.

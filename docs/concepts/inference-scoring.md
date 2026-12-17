@@ -162,8 +162,9 @@ body. Verify it on your own wire if you like.
 
 What is *not* unconditional is the fingerprint. One is computed and attached only
 when fingerprinting is configured, the call actually carries text, and that text
-clears the 8-token floor — below it there is not enough to hash stably, so
-nothing is sent rather than something noisy. The SDK warns once via `onWarning`
+clears the minimum length: 8 words, or about 12 Chinese or Korean characters
+(24 kana). Below it there is not enough to hash stably, so nothing is sent
+rather than something noisy. The SDK warns once via `onWarning`
 in the first two cases, so a misconfiguration surfaces instead of looking like
 clean traffic. See [fingerprinting](fingerprinting.md).
 
