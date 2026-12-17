@@ -5,6 +5,16 @@ import { VectoralError, notifyError } from "../errors.js";
 import { assertAck } from "../http.js";
 import type { ResolvedFingerprintConfig } from "../salt.js";
 import { computeFingerprint, conversationKey } from "../fingerprint/index.js";
+import { guardRequest, withWarnings } from "../cardguard.js";
+import type { Guarded } from "../cardguard.js";
+import type {
+  ActionReason,
+  FlagLevel,
+  FlagReason,
+  FlagSource,
+  ScoreAction,
+  SensorDecision,
+} from "./shared.js";
 
 /** Risk banding returned alongside the numeric score. */
 export type Tier = "low" | "medium" | "high";
@@ -51,8 +61,10 @@ export type ReasonCode =
   | "spend_cap_exceeded:org"
   | "scoring_unavailable"
   | "reputation_discount"
-  // Browser signals — present only when a verified sensor token was fused into
-  // this score. Absent entirely if you have not deployed `@vectoral-labs/browser`.
+  // Browser signals — present only when a verified token from the browser
+  // sensor (the CDN script that posts to `/v1/sensor/collect`, not
+  // `@vectoral-labs/browser`) was fused into this score via
+  // `request.sensor_token`. Absent entirely if you have not deployed the sensor.
   | "webdriver_present"
   | "automation_signature"
   | "headless_browser"
@@ -82,8 +94,10 @@ export interface AccountBlock {
    *
    * `plan_type`, `has_payment_method`, `email_verified`, `prior_chargeback`
    * and `billing_delinquent` feed the `account_risk` reason code.
-   * `identity_verified` and `trust_label` do not — they only earn a trust
-   * discount. Sent verbatim, like the rest of the block.
+   * `identity_verified` only earns a trust discount. `trust_label` is
+   * deprecated and has no effect. Sent as given, like the rest of the block,
+   * except that a value that looks like a card number is dropped first; see
+   * `AccountContextBlock`.
    */
   context?: AccountContextBlock;
   /**
@@ -93,18 +107,197 @@ export interface AccountBlock {
   subscription_tier?: string;
 }
 
-/** Customer-attested account facts. See `AccountBlock.context`. */
+/** `plan_type` values the server reads; any other string is treated as unknown. */
+export type PlanType = "paid" | "unpaid" | "trial" | (string & {});
+
+/** `card_funding` values. Case-insensitive on the server; `unknown` is the same as omitting it. */
+export type CardFunding = "credit" | "debit" | "prepaid" | "unknown" | (string & {});
+
+/**
+ * Processors whose card identifier the server validates. Any other provider
+ * matching `^[a-z][a-z0-9_]{1,31}$` is accepted and compared only within that
+ * exact provider string, with an `unknown_card_provider` warning.
+ */
+export type KnownCardProvider = "stripe" | "braintree" | "checkout" | "adyen" | "square";
+
+/**
+ * Your payment processor's card identifier (Stripe's card fingerprint,
+ * Braintree's `unique_number_identifier`, Adyen's alias, ...). Meaningful only
+ * within your own processor account. Send `value_sha256` (64 lowercase hex) to
+ * keep the processor value on your side; if both are sent, `value` wins. Use
+ * one form per provider, since mixing them splits your own card-reuse graph.
+ *
+ * **Never a card number.** A `value` made only of digits is refused, and the
+ * SDK drops the whole identifier before sending.
+ */
+export type CustomerScopedPaymentIdentifier =
+  | {
+      provider: KnownCardProvider | (string & {});
+      value: string;
+      value_sha256?: string;
+    }
+  | {
+      provider: KnownCardProvider | (string & {});
+      value?: string;
+      value_sha256: string;
+    };
+
+/** Suggested `customer_risk_hints[].type` values. Another code is stored as sent and scored as `other`. */
+export type KnownHintType =
+  | "modified_client"
+  | "trial_abuse"
+  | "card_testing"
+  | "account_sharing"
+  | "resale"
+  | "other";
+
+/** `none` withdraws one hint type. Anything else drops that hint (`invalid_level`). */
+export type HintLevel = "low" | "medium" | "high" | "none";
+
+/**
+ * One of your current suspicions about an account. It is your suspicion, not a
+ * label: it never lowers a score and does not train models (use `labels` for
+ * that). It lasts 14 days from when it was last sent; sending it again renews it.
+ */
+export interface CustomerRiskHint {
+  /** Your own code is trimmed, lowercased, at most 64 bytes of `[a-z0-9_.-]`. */
+  type: KnownHintType | (string & {});
+  level: HintLevel;
+  /** RFC 3339; defaults to now. Not in the future, at most 30 days old. */
+  observed_at?: string;
+  /**
+   * Shown to your reviewers, never sent to a model. At most 500 bytes of its
+   * JSON-encoded form; a longer one is dropped and the hint kept
+   * (`note_too_long`). Never put a card number here.
+   */
+  note?: string;
+}
+
+/**
+ * Customer-attested account facts. Every field is optional, and an omitted one
+ * means "not provided" — it is gated off rather than defaulted, so a partial
+ * block is never read as a favourable answer or as "no". Omitted fields are
+ * left out of the request body, never sent empty.
+ *
+ * Inline on `inference.score()` the older fields (`plan_type` to
+ * `trust_label`) count for that call only; the trial, card and
+ * `customer_risk_hints` fields are stored wherever you send them.
+ * `accounts.setContext()` and `identity.record()` always store and merge.
+ *
+ * **Vectoral never accepts card numbers.** Before a request leaves your
+ * process the SDK checks every string and number in this block, and drops
+ * any that looks like one (13 to 19 digits starting 2 to 6 that pass the Luhn
+ * check). The value is never sent or logged; the call goes ahead without it
+ * and the response `warnings` name the field, with reason
+ * `possible_card_number`.
+ */
 export interface AccountContextBlock {
   /** "paid" | "unpaid" | "trial". Omit when unknown. */
-  plan_type?: string;
+  plan_type?: PlanType;
+  /** Verified payment method on file. Wins over `card_on_file` if both are sent and disagree. */
   has_payment_method?: boolean;
   email_verified?: boolean;
   /** KYC / identity verification. */
   identity_verified?: boolean;
   prior_chargeback?: boolean;
   billing_delinquent?: boolean;
-  /** e.g. "vip", "allowlisted", "allowlist", "trusted". Omit when none. */
+  /**
+   * Deprecated: no effect on the score. Accepted, stored and shown on the
+   * Account page as a note. Omit when none.
+   */
   trust_label?: string;
+  /**
+   * RFC 3339 start of the free trial. Not after now + 5 minutes and not before
+   * 2000-01-01. Send `plan_type: "trial"` as well while the trial runs.
+   */
+  trial_started_at?: string;
+  /** Trial credit left, in US dollars (0 to 1,000,000). Send it whenever it changes. */
+  trial_credit_remaining?: number;
+  /** The user has attached a payment method. Same meaning as `has_payment_method`. */
+  card_on_file?: boolean;
+  /** A prepaid card does not count as payment trust. */
+  card_funding?: CardFunding;
+  /** ISO 3166-1 alpha-2 country of the card's issuer (case-insensitive). */
+  card_country?: string;
+  customer_scoped_payment_identifier?: CustomerScopedPaymentIdentifier;
+  /**
+   * The card's EMVCo Payment Account Reference (29 letters and digits).
+   * **Sending this opts your organization in to cross-customer card
+   * comparison**, in both directions: your cards, as keyed hashes, are compared
+   * with other participating Vectoral customers' cards. Don't send it if you
+   * don't want that.
+   */
+  issuer_payment_account_reference?: string;
+  /**
+   * Your current suspicions about the account. At most 8 per request, and only
+   * the first 32 entries are read. Omitting the field leaves stored hints
+   * alone; `[]` withdraws every one.
+   */
+  customer_risk_hints?: CustomerRiskHint[];
+}
+
+/** Why a field was ignored. An open set: treat an unknown reason as "field ignored". */
+export type ContextWarningReason =
+  | "possible_card_number"
+  | "unknown_card_provider"
+  | "invalid_card_provider"
+  | "invalid_payment_account_reference"
+  | "invalid_card_identifier"
+  | "card_hashing_unavailable"
+  | "invalid_timestamp"
+  | "out_of_range"
+  | "unknown_value"
+  | "not_iso_alpha2"
+  | "invalid_level"
+  | "observed_at_in_future"
+  | "observed_at_too_old"
+  | "note_too_long"
+  | "invalid_note"
+  | "too_many_hints"
+  | (string & {});
+
+/**
+ * A field that was ignored, by this SDK's card-number guard or by the server.
+ * `field` is a path such as `account.context.customer_risk_hints[1].note`
+ * (relative to the body on `accounts.setContext()`, and rooted at `context` on
+ * `identity.record()`). It never holds a value.
+ *
+ * A hint index is always the hint's position in the list you passed. When the
+ * guard drops a hint, the ones after it reach the server one place earlier, so
+ * the SDK maps the server's indexes back to yours. If it dropped one from a
+ * list over 32 long, it sends only the first 32, which is all the server
+ * reads, and warns `too_many_hints` as the server would have.
+ */
+export interface ContextWarning {
+  field: string;
+  reason: ContextWarningReason;
+}
+
+/**
+ * Response of the calls that store account context: `identity.record()` and
+ * `accounts.setContext()`.
+ */
+export interface ContextWriteResponse extends OkResponse {
+  /**
+   * Fields the SDK's card-number guard dropped before sending, then any the
+   * server ignored. Absent when nothing was ignored.
+   */
+  warnings?: ContextWarning[];
+}
+
+/**
+ * Ad facts known before the model call. Opt in by sending; leaving `ad` out
+ * means "unknown", never "no ad".
+ */
+export interface AdBlock {
+  /**
+   * This request should carry an ad under your own rules, including your daily
+   * cap. Send `false` past the cap, for headless runs and for ad-free plans;
+   * leave it out when you don't know. The outcomes (`ad_requested`,
+   * `ad_filled`, `ad_shown`) go on `inference.postCall()`. For products where
+   * one turn spans many requests, send `ads.sendTurns()` instead.
+   */
+  eligible?: boolean;
 }
 
 /**
@@ -147,12 +340,25 @@ export interface RequestBlock {
    */
   ip?: string;
   ip_hash?: string;
+  /**
+   * Your own autonomous system number lookup. When `ip` is present the
+   * server looks it up itself and its answer wins; yours fills in when that
+   * finds nothing or you sent `ip_hash`. Stored for investigation, not scored.
+   */
+  asn?: number;
+  /**
+   * Your own ISO 3166-1 alpha-2 country lookup. Used when no server-side geo
+   * lookup succeeded. Stored for investigation, not scored.
+   */
+  ip_country?: string;
   user_agent?: string;
   /** The model you're about to invoke, e.g. "claude-opus-5". */
   model_requested?: string;
   estimated_prompt_tokens?: number;
   /** Pass `null` or omit to skip session signals entirely. */
   session_signals?: SessionSignals | null;
+  /** Ad facts known before the call. See `AdBlock`. */
+  ad?: AdBlock;
   /**
    * The signed token from `/v1/sensor/collect`, forwarded by your backend.
    * The trusted, unforgeable way to join this call to the browser verdict —
@@ -202,12 +408,15 @@ export interface ScoreRequest {
    * caller may retry, since it stops one request being billed and recorded
    * twice.
    *
-   * The replay is NOT byte-identical: `baseline_ready` and `blocked` are not
-   * restored and come back `false` however the original came out. `score`,
-   * `tier` and `reasons` ARE restored, so enforce a `duplicate: true` response
-   * on those — a block forces `tier` to `high` before the verdict is stored.
-   * This is also why `score()` does not retry internally even when you set
-   * this.
+   * The replay is NOT byte-identical: `baseline_ready` and `signals_fused`
+   * always come back `false`, `account` is left out, and `score` is rounded to
+   * four places. `tier`, `reasons`, `action`, `action_reason` and
+   * `policy_action` ARE restored. `blocked` is restored with the Action Policy
+   * on and, on servers that have shipped the fix, without it too; on an older
+   * server without the policy a replay of a blocked call says `blocked: false`
+   * with `tier: "high"` and the block's code first in `reasons` — so on a
+   * `duplicate: true` response, enforce on those as well. This is also why
+   * `score()` does not retry internally even when you set this.
    */
   event_id?: string;
 }
@@ -244,13 +453,40 @@ export interface ScoreResponse {
    * these. But the usual guard also requires `baseline_ready`, which is false
    * throughout your warm-up window — so a combined condition lets a blocked
    * account through. Check this field on its own, before the risk branch.
+   *
+   * Always sent by the server; optional here only because a fail-open
+   * verdict does not carry it. On a `duplicate` replay, see
+   * `ScoreRequest.event_id` for when it is restored.
    */
   blocked?: boolean;
+  /**
+   * The Action Policy's decision: `allow` or `block`. Present only when the
+   * Action Policy is on for your organisation; when it is, act on this rather
+   * than on `tier`. A manual block or spend cap always gives `block` with
+   * `action_reason: "enforcement"`, even in shadow mode. **An open set:
+   * treat a value you don't recognise as `allow`.**
+   */
+  action?: ScoreAction;
+  /** Why `action` was chosen. Present with `action`. An open set. */
+  action_reason?: ActionReason;
+  /**
+   * In shadow mode, what the policy would have done. `action` is then `allow`
+   * and `action_reason` is `shadow`. Absent outside shadow mode.
+   */
+  policy_action?: ScoreAction;
+  /**
+   * The account's flag state. Present only when account flags are on for your
+   * organisation and the account has been evaluated. It lags by one
+   * background pass, so the call that trips a flag does not carry it and the
+   * next one does. It is informational: a flag never blocks anything.
+   */
+  account?: AccountFlagState;
   /** True when a browser sensor event was folded into this score. */
   signals_fused?: boolean;
   /** The standalone bot score for the joined session, when fused. */
   browser_score?: number;
-  browser_decision?: string;
+  /** The browser session's decision, when fused. An open set. */
+  browser_decision?: SensorDecision;
   /** True when this replays a stored verdict for the request's `event_id`. */
   duplicate?: boolean;
   /** Diagnostic only; treat as an opaque string. */
@@ -265,6 +501,29 @@ export interface ScoreResponse {
   degraded?: boolean;
   /** The underlying failure, when `degraded`. */
   error?: VectoralError;
+  /**
+   * Fields scored without: dropped by this SDK's card-number guard, then any
+   * the server ignored. Absent when nothing was ignored. A fail-open verdict
+   * carries only the local ones.
+   */
+  warnings?: ContextWarning[];
+}
+
+/** `ScoreResponse.account`: where the account stands with account flags. */
+export interface AccountFlagState {
+  /** An open set. `normal` means nothing to see. */
+  flag_level: FlagLevel;
+  /** Why the account is at this level. Empty at `normal`. An open set. */
+  flag_reasons: FlagReason[];
+  /**
+   * The open flag, `flg_` and a number — the id `flags.get()`, labels and
+   * webhooks use. Absent when there is none.
+   */
+  flag_id?: string;
+  /** RFC 3339 time the current level began. */
+  flag_since?: string;
+  /** What set the current level. An open set. */
+  flag_set_by?: FlagSource;
 }
 
 /** Body of POST /v1/events/post-call. */
@@ -299,6 +558,18 @@ export interface PostCallEvent {
    * explicit cost.
    */
   inference_cost_usd?: number;
+  /**
+   * The four `ad_*` fields are per model request and optional. **An omitted
+   * one means unknown, never `false`.** This request should have carried an
+   * ad under your rules, your cap included.
+   */
+  ad_eligible?: boolean;
+  /** The client asked for an ad for this request. */
+  ad_requested?: boolean;
+  /** The ad network returned one. `false` means no inventory. */
+  ad_filled?: boolean;
+  /** The client reported the ad as rendered. */
+  ad_shown?: boolean;
   /** Idempotency key. Also what makes an SDK-level retry safe. */
   event_id?: string;
 }
@@ -336,18 +607,20 @@ export class Inference {
 
   /** Pre-call risk score. Call before invoking the LLM. */
   async score(req: ScoreRequest): Promise<ScoreResponse> {
+    let local: Pick<Guarded<ScoreRequest>, "warnings" | "hintIndex"> = { warnings: [] };
     try {
+      const prepared = this.prepareGuarded(req);
+      local = prepared;
       const body = await this.transport.post<ScoreResponse>(
         "/v1/score",
-        this.prepare(req),
+        prepared.body,
         // DELIBERATELY false even when `event_id` is set, which is not the
         // pattern the other endpoints follow. The server's replay response is
-        // built field by field and does not carry `baseline_ready` or
-        // `blocked`, so a replayed verdict reports both as `false` whatever
-        // they really were. Retrying here would therefore turn a timeout into
-        // a verdict that silently fails the usual enforcement guard — worse
-        // than the fail-open zero it was meant to avoid. Revisit when the
-        // replay path returns a complete verdict.
+        // rebuilt from the stored verdict and always reports `baseline_ready`
+        // as `false` (and, on servers without the Action Policy that predate
+        // the replay fix, `blocked` too). Retrying here would therefore turn a
+        // timeout into a verdict that silently fails the usual enforcement
+        // guard — worse than the fail-open zero it was meant to avoid.
         { idempotent: false },
       );
       // See the matching check in registrations.score(): syntactically valid
@@ -384,11 +657,12 @@ export class Inference {
       }
       // Go marshals a nil slice as `null`; that is the server's own shape for
       // "no reasons", so normalise rather than hand the caller a null array.
-      return raw.reasons === null ? { ...body, reasons: [] } : body;
+      const verdict = raw.reasons === null ? { ...body, reasons: [] } : body;
+      return withWarnings(verdict, local);
     } catch (err) {
       if (!this.opts.failOpen || !(err instanceof VectoralError)) throw err;
       notifyError(this.opts.onError, err, "inference.score");
-      return { ...FAIL_OPEN_SCORE, error: err };
+      return withWarnings({ ...FAIL_OPEN_SCORE, error: err }, local);
     }
   }
 
@@ -408,11 +682,35 @@ export class Inference {
   }
 
   /**
+   * Prepare a score request for the wire: run the card-number guard over
+   * `account`, then fingerprint. The caller's object is never mutated. Returns
+   * the guard's warnings for the caller to report.
+   *
+   * Also applied to every imported score event (`imports.send()`), so the
+   * local-only text never leaves the process by that route either, an
+   * imported fingerprint shares the live salt, and a card-shaped value is
+   * dropped from an imported account.
+   *
+   * @internal
+   */
+  prepareGuarded(req: ScoreRequest): Guarded<ScoreRequest> {
+    // The guard works from the wire form of the whole request, so a `toJSON`
+    // on it cannot replace the guarded body when it is serialised.
+    const guarded = guardRequest("score", req);
+    // A request without `request` is the server's to refuse; it still had its
+    // account guarded.
+    if (guarded.body?.request !== undefined && guarded.body.request !== null) {
+      guarded.body = this.fingerprint(guarded.body);
+    }
+    return guarded;
+  }
+
+  /**
    * Consume `prompt_text_to_fingerprint` (always stripped from the wire,
    * enabled or not) and attach the computed block when fingerprinting is
-   * active. The caller's object is never mutated.
+   * active.
    */
-  private prepare(req: ScoreRequest): ScoreRequest {
+  private fingerprint(req: ScoreRequest): ScoreRequest {
     const { prompt_text_to_fingerprint: text, ...rest } = req.request;
     const out: ScoreRequest = { ...req, request: rest };
     const cfg = this.opts.fingerprint;
@@ -435,7 +733,7 @@ export class Inference {
       if (!this.warnedMissingFingerprintInput) {
         this.warnedMissingFingerprintInput = true;
         this.opts.onWarning?.(
-          "prompt fingerprinting is configured but this score() call has no " +
+          "prompt fingerprinting is configured but this score request has no " +
             "request.prompt_text_to_fingerprint — no fingerprint sent",
         );
       }

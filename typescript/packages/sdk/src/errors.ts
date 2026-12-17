@@ -12,6 +12,11 @@ export class VectoralError extends Error {
   readonly code: VectoralErrorCode;
   /** Raw response body, when there was one. */
   readonly responseBody: string | undefined;
+  /**
+   * The server's `Retry-After`, in milliseconds, when the response carried one
+   * (a `503` from `ads.sendTurns()` does). Undefined otherwise.
+   */
+  readonly retryAfterMs: number | undefined;
 
   constructor(
     message: string,
@@ -19,6 +24,7 @@ export class VectoralError extends Error {
       code: VectoralErrorCode;
       status: number;
       responseBody?: string;
+      retryAfterMs?: number;
       cause?: unknown;
     },
   ) {
@@ -27,6 +33,7 @@ export class VectoralError extends Error {
     this.code = opts.code;
     this.status = opts.status;
     this.responseBody = opts.responseBody;
+    this.retryAfterMs = opts.retryAfterMs;
   }
 
   /**

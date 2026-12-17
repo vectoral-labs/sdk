@@ -1,0 +1,992 @@
+[
+  {
+    "input": "4111111111111111",
+    "flagged": true,
+    "why": "Visa test PAN: 16 digits, starts 4, passes Luhn"
+  },
+  {
+    "input": "4242424242424242",
+    "flagged": true,
+    "why": "Visa (Stripe) test PAN: 16 digits, starts 4, passes Luhn"
+  },
+  {
+    "input": "4012888888881881",
+    "flagged": true,
+    "why": "Visa test PAN: 16 digits, starts 4, passes Luhn"
+  },
+  {
+    "input": "4222222222222",
+    "flagged": true,
+    "why": "Visa, 13 digits test PAN: 13 digits, starts 4, passes Luhn"
+  },
+  {
+    "input": "5555555555554444",
+    "flagged": true,
+    "why": "Mastercard test PAN: 16 digits, starts 5, passes Luhn"
+  },
+  {
+    "input": "5105105105105100",
+    "flagged": true,
+    "why": "Mastercard test PAN: 16 digits, starts 5, passes Luhn"
+  },
+  {
+    "input": "5200828282828210",
+    "flagged": true,
+    "why": "Mastercard debit (Stripe) test PAN: 16 digits, starts 5, passes Luhn"
+  },
+  {
+    "input": "2223003122003222",
+    "flagged": true,
+    "why": "Mastercard 2-series test PAN: 16 digits, starts 2, passes Luhn"
+  },
+  {
+    "input": "2221000000000009",
+    "flagged": true,
+    "why": "Mastercard 2-series, lowest range test PAN: 16 digits, starts 2, passes Luhn"
+  },
+  {
+    "input": "378282246310005",
+    "flagged": true,
+    "why": "Amex, 15 digits test PAN: 15 digits, starts 3, passes Luhn"
+  },
+  {
+    "input": "371449635398431",
+    "flagged": true,
+    "why": "Amex, 15 digits test PAN: 15 digits, starts 3, passes Luhn"
+  },
+  {
+    "input": "6011111111111117",
+    "flagged": true,
+    "why": "Discover test PAN: 16 digits, starts 6, passes Luhn"
+  },
+  {
+    "input": "6011000990139424",
+    "flagged": true,
+    "why": "Discover test PAN: 16 digits, starts 6, passes Luhn"
+  },
+  {
+    "input": "6445644564456445",
+    "flagged": true,
+    "why": "Discover 64x range test PAN: 16 digits, starts 6, passes Luhn"
+  },
+  {
+    "input": "3056930009020004",
+    "flagged": true,
+    "why": "Diners, 16 digits test PAN: 16 digits, starts 3, passes Luhn"
+  },
+  {
+    "input": "36227206271667",
+    "flagged": true,
+    "why": "Diners, 14 digits test PAN: 14 digits, starts 3, passes Luhn"
+  },
+  {
+    "input": "30569309025904",
+    "flagged": true,
+    "why": "Diners, 14 digits test PAN: 14 digits, starts 3, passes Luhn"
+  },
+  {
+    "input": "3566002020360505",
+    "flagged": true,
+    "why": "JCB test PAN: 16 digits, starts 3, passes Luhn"
+  },
+  {
+    "input": "3530111333300000",
+    "flagged": true,
+    "why": "JCB test PAN: 16 digits, starts 3, passes Luhn"
+  },
+  {
+    "input": "6200000000000005",
+    "flagged": true,
+    "why": "UnionPay test PAN: 16 digits, starts 6, passes Luhn"
+  },
+  {
+    "input": "6205500000000000004",
+    "flagged": true,
+    "why": "UnionPay, 19 digits test PAN: 19 digits, starts 6, passes Luhn"
+  },
+  {
+    "input": "6799990100000000019",
+    "flagged": true,
+    "why": "Maestro, 19 digits test PAN: 19 digits, starts 6, passes Luhn"
+  },
+  {
+    "input": "4242 4242 4242 4242",
+    "flagged": true,
+    "why": "single spaces between groups are removed: 16 digits"
+  },
+  {
+    "input": "4242-4242-4242-4242",
+    "flagged": true,
+    "why": "single hyphens between groups are removed"
+  },
+  {
+    "input": "4242 4242-4242 4242",
+    "flagged": true,
+    "why": "mixed single space and hyphen separators"
+  },
+  {
+    "input": "3782 822463 10005",
+    "flagged": true,
+    "why": "Amex 4-6-5 grouping"
+  },
+  {
+    "input": "41 11 11 11 11 11 11 11",
+    "flagged": true,
+    "why": "group length doesn't matter, only single separators"
+  },
+  {
+    "input": "4111  1111 1111 1111",
+    "flagged": false,
+    "why": "a double space ends the run: runs of 4 and 12 digits"
+  },
+  {
+    "input": "4111--1111--1111--1111",
+    "flagged": false,
+    "why": "a double hyphen ends the run: four runs of 4 digits"
+  },
+  {
+    "input": "4111 -1111-1111-1111",
+    "flagged": false,
+    "why": "space then hyphen is two separators: runs of 4 and 12 digits"
+  },
+  {
+    "input": "4111\t1111\t1111\t1111",
+    "flagged": false,
+    "why": "tab is not a separator"
+  },
+  {
+    "input": "4111.1111.1111.1111",
+    "flagged": false,
+    "why": "a dot is not a separator"
+  },
+  {
+    "input": "4111_1111_1111_1111",
+    "flagged": false,
+    "why": "an underscore is not a separator"
+  },
+  {
+    "input": "4111/1111/1111/1111",
+    "flagged": false,
+    "why": "a slash is not a separator"
+  },
+  {
+    "input": "4111 1111 1111 1111",
+    "flagged": false,
+    "why": "a no-break space (U+00A0) is not a separator"
+  },
+  {
+    "input": "customer card 4111111111111111 used twice",
+    "flagged": true,
+    "why": "standalone run inside a sentence"
+  },
+  {
+    "input": "(4111111111111111)",
+    "flagged": true,
+    "why": "parentheses are not letters or digits"
+  },
+  {
+    "input": "card:4111111111111111",
+    "flagged": true,
+    "why": "a colon is not a letter or digit"
+  },
+  {
+    "input": "4111111111111111.",
+    "flagged": true,
+    "why": "trailing punctuation"
+  },
+  {
+    "input": "\"4111111111111111\"",
+    "flagged": true,
+    "why": "quoted"
+  },
+  {
+    "input": "\n4111111111111111\n",
+    "flagged": true,
+    "why": "newlines around the run"
+  },
+  {
+    "input": "\t4111111111111111",
+    "flagged": true,
+    "why": "a tab before the run is not a letter"
+  },
+  {
+    "input": "+4111111111111111",
+    "flagged": true,
+    "why": "a plus sign is not a letter"
+  },
+  {
+    "input": "acct_4111111111111111",
+    "flagged": true,
+    "why": "an underscore is not a letter, so it doesn't shield the run"
+  },
+  {
+    "input": "A-4111111111111111",
+    "flagged": true,
+    "why": "the hyphen isn't between digit groups, so it is not part of the run, and it isn't a letter"
+  },
+  {
+    "input": "-4111-1111-1111-1111-",
+    "flagged": true,
+    "why": "leading and trailing hyphens aren't between digits; the inner run is 16 digits"
+  },
+  {
+    "input": "4111 1111 1111 1111 ",
+    "flagged": true,
+    "why": "a trailing space isn't part of the run"
+  },
+  {
+    "input": "4111111111111111/12/25",
+    "flagged": true,
+    "why": "a slash ends the run at 16 digits"
+  },
+  {
+    "input": "é4111111111111111",
+    "flagged": true,
+    "why": "a non-ASCII letter (é) is not a letter for this rule"
+  },
+  {
+    "input": "4111111111111111é",
+    "flagged": true,
+    "why": "a non-ASCII letter (é) after the run doesn't shield it"
+  },
+  {
+    "input": "A373176724022941 and 4111111111111111",
+    "flagged": true,
+    "why": "the first run is glued to a letter, the second is standalone"
+  },
+  {
+    "input": "order 4000000000000002",
+    "flagged": true,
+    "why": "accepted residual: an order number that starts 2-6 and passes Luhn is flagged"
+  },
+  {
+    "input": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx 4111111111111111",
+    "flagged": true,
+    "why": "a card number after a long prefix"
+  },
+  {
+    "input": "A378282246310005",
+    "flagged": false,
+    "why": "Adyen alias shape: letter directly before a Luhn-valid 15-digit run"
+  },
+  {
+    "input": "A373176724022941",
+    "flagged": false,
+    "why": "Adyen's documented alias example: glued to a letter (and fails Luhn)"
+  },
+  {
+    "input": "378282246310005Z",
+    "flagged": false,
+    "why": "a letter directly after the run"
+  },
+  {
+    "input": "x4111111111111111x",
+    "flagged": false,
+    "why": "letters on both sides"
+  },
+  {
+    "input": "order 4111111111111111abc",
+    "flagged": false,
+    "why": "a letter directly after the run"
+  },
+  {
+    "input": "pm_1Nx4111111111111111",
+    "flagged": false,
+    "why": "glued to a letter inside an identifier"
+  },
+  {
+    "input": "4111-1111-1111-1111a",
+    "flagged": false,
+    "why": "a letter after a separated run"
+  },
+  {
+    "input": "1733580000003",
+    "flagged": false,
+    "why": "13-digit millisecond timestamp: starts with 1 (passes Luhn)"
+  },
+  {
+    "input": "1733580000011",
+    "flagged": false,
+    "why": "13-digit millisecond timestamp: starts with 1 (passes Luhn)"
+  },
+  {
+    "input": "1111111111111117",
+    "flagged": false,
+    "why": "16 digits passing Luhn but starting with 1"
+  },
+  {
+    "input": "7111111111111114",
+    "flagged": false,
+    "why": "16 digits passing Luhn but starting with 7"
+  },
+  {
+    "input": "9111111111111110",
+    "flagged": false,
+    "why": "16 digits passing Luhn but starting with 9"
+  },
+  {
+    "input": "0111111111111119",
+    "flagged": false,
+    "why": "16 digits passing Luhn but starting with 0"
+  },
+  {
+    "input": "4111111111111112",
+    "flagged": false,
+    "why": "fails Luhn"
+  },
+  {
+    "input": "4242 4242 4242 4241",
+    "flagged": false,
+    "why": "separated, fails Luhn"
+  },
+  {
+    "input": "411111111117",
+    "flagged": false,
+    "why": "12 digits, passes Luhn: too short"
+  },
+  {
+    "input": "41111111111111111115",
+    "flagged": false,
+    "why": "20 digits, passes Luhn: too long"
+  },
+  {
+    "input": "4111 1111 1111 1111 1234",
+    "flagged": true,
+    "why": "a 20-digit separated run: the span of its first four groups is a 16-digit card number"
+  },
+  {
+    "input": "4111111111111111 4242424242424242",
+    "flagged": true,
+    "why": "two card numbers joined by one space: a 32-digit run whose groups are each a card number"
+  },
+  {
+    "input": "4111111111111111-4242424242424242",
+    "flagged": true,
+    "why": "two card numbers joined by one hyphen"
+  },
+  {
+    "input": "4242 4242 4242 4242 4111 1111 1111 1111",
+    "flagged": true,
+    "why": "two spaced card numbers joined by one space: an 8-group run"
+  },
+  {
+    "input": "order 12345 4111111111111111 refunded",
+    "flagged": true,
+    "why": "a 21-digit separated run starting with 1: the span 4111111111111111 alone is a card number"
+  },
+  {
+    "input": "41111111-1111-1111-1111-111111111111",
+    "flagged": true,
+    "why": "an all-digit UUID is a 32-digit separated run, and its first three groups span a 16-digit card number"
+  },
+  {
+    "input": "411111111111111116 10",
+    "flagged": false,
+    "why": "an 18-digit group failing Luhn then a group starting 1: the only span starting 2-6 that passes Luhn is the whole 20 digits, which is too long"
+  },
+  {
+    "input": "41111111111111114242424242424242",
+    "flagged": false,
+    "why": "known limit: an unseparated run over 19 digits is never flagged"
+  },
+  {
+    "input": "1733580000003 1733580000011",
+    "flagged": false,
+    "why": "two ms timestamps joined by a space: every span starts with 1"
+  },
+  {
+    "input": "1733580000003-1733580000011-1733580000027",
+    "flagged": false,
+    "why": "three ms timestamps joined by hyphens: every span starts with 1"
+  },
+  {
+    "input": "2026-12-07 1733580000003",
+    "flagged": false,
+    "why": "date then timestamp: the spans starting 2 reach 8 then 21 digits, the others start with 0 or 1"
+  },
+  {
+    "input": "A378282246310005 12345",
+    "flagged": false,
+    "why": "Adyen alias then a group: the alias span is glued to the letter, and 12345 starts with 1"
+  },
+  {
+    "input": "A378282246310005 4111111111111111",
+    "flagged": true,
+    "why": "the alias span is glued to the letter, but 4111111111111111 is its own span with a separator on its left"
+  },
+  {
+    "input": "4111111111111111 378282246310005Z",
+    "flagged": true,
+    "why": "the last span is glued to Z, but the first is bounded by the start and a separator"
+  },
+  {
+    "input": "A378282246310005 378282246310005Z",
+    "flagged": false,
+    "why": "both spans are glued to letters, and the two-group span is 30 digits"
+  },
+  {
+    "input": "9 4242 4242 4242 4242",
+    "flagged": true,
+    "why": "a 17-digit separated run starting with 9: the span 4242 4242 4242 4242 is a card number"
+  },
+  {
+    "input": "qty 1 4111-1111-1111-1111",
+    "flagged": true,
+    "why": "one short group in front of a dashed card number: the span check finds it"
+  },
+  {
+    "input": "A1 4242 4242 4242 4242",
+    "flagged": true,
+    "why": "the run is glued to A, but the span 4242 4242 4242 4242 has a separator on its left"
+  },
+  {
+    "input": "A3782 822463 10005",
+    "flagged": false,
+    "why": "a separated run glued to a letter: the only span long enough starts at the glued edge"
+  },
+  {
+    "input": "+44 20 7946 0958 1234",
+    "flagged": false,
+    "why": "a grouped phone number with an extension: no span of 13 to 19 digits starts 2-6 and passes Luhn"
+  },
+  {
+    "input": "order 3017-2291-0045-88",
+    "flagged": false,
+    "why": "a grouped 14-digit order number: no span of 13 to 19 digits passes Luhn"
+  },
+  {
+    "input": "4242 4242 4242 4241 7",
+    "flagged": false,
+    "why": "a grouped number whose spans all fail Luhn"
+  },
+  {
+    "input": "1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0",
+    "flagged": true,
+    "why": "20 one-digit groups: the span 3 4 5 6 7 8 9 0 1 2 3 4 5 6 (14 digits) starts with 3 and passes Luhn"
+  },
+  {
+    "input": "1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9",
+    "flagged": true,
+    "why": "19 one-digit groups: the span 3 4 5 6 7 8 9 0 1 2 3 4 5 6 (14 digits) starts with 3 and passes Luhn"
+  },
+  {
+    "input": "4444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444",
+    "flagged": false,
+    "why": "a 100-digit run is too long"
+  },
+  {
+    "input": "４１１１１１１１１１１１１１１１",
+    "flagged": false,
+    "why": "fullwidth digits are not ASCII digits"
+  },
+  {
+    "input": "٤١١١١١١١١١١١١١١١",
+    "flagged": false,
+    "why": "Arabic-Indic digits are not ASCII digits"
+  },
+  {
+    "input": "",
+    "flagged": false,
+    "why": "empty"
+  },
+  {
+    "input": "trial",
+    "flagged": false,
+    "why": "plain word"
+  },
+  {
+    "input": "Xt5EWLLDS7FJjR1c",
+    "flagged": false,
+    "why": "Stripe card fingerprint"
+  },
+  {
+    "input": "2026-12-07",
+    "flagged": false,
+    "why": "date: runs of 4, 2 and 2 digits joined by hyphens are one 8-digit run"
+  },
+  {
+    "input": "2026-12-07T14:46:00Z",
+    "flagged": false,
+    "why": "RFC 3339 timestamp"
+  },
+  {
+    "input": "+1 415-555-0123",
+    "flagged": false,
+    "why": "phone number: 1 then a 10-digit run"
+  },
+  {
+    "input": "card ending 4242",
+    "flagged": false,
+    "why": "last 4 only"
+  },
+  {
+    "input": "424242******4242",
+    "flagged": false,
+    "why": "masked PAN: runs of 6 and 4"
+  },
+  {
+    "input": "bin 424242 last4 4242 exp 12/2029",
+    "flagged": false,
+    "why": "card descriptor facts in prose"
+  },
+  {
+    "input": "4000000000006",
+    "flagged": true,
+    "why": "13-digit run, lower length bound, Luhn valid, first digit 4"
+  },
+  {
+    "input": "6000000000000000004",
+    "flagged": true,
+    "why": "19-digit run, upper length bound, first digit 6"
+  },
+  {
+    "input": "500000000000000009",
+    "flagged": true,
+    "why": "18-digit run"
+  },
+  {
+    "input": "30000000000004",
+    "flagged": true,
+    "why": "14-digit run, first digit 3"
+  },
+  {
+    "input": "4111 1111 1111 1111",
+    "flagged": true,
+    "why": "single spaces between groups of 4"
+  },
+  {
+    "input": "4111-1111-1111-1111",
+    "flagged": true,
+    "why": "single dashes between groups of 4"
+  },
+  {
+    "input": "3782-8224 6310 005",
+    "flagged": true,
+    "why": "mixed single separators"
+  },
+  {
+    "input": "card: 4111111111111111",
+    "flagged": true,
+    "why": "preceded by a label and a space"
+  },
+  {
+    "input": "note 4111111111111111 end",
+    "flagged": true,
+    "why": "embedded in text between spaces"
+  },
+  {
+    "input": "4111111111111111,",
+    "flagged": true,
+    "why": "followed by comma"
+  },
+  {
+    "input": "id=4111111111111111",
+    "flagged": true,
+    "why": "preceded by '=' which is not a letter or digit"
+  },
+  {
+    "input": "first 1234 then 4111111111111111",
+    "flagged": true,
+    "why": "a second, shorter digit run earlier does not hide it"
+  },
+  {
+    "input": "  4111111111111111  ",
+    "flagged": true,
+    "why": "surrounded by whitespace"
+  },
+  {
+    "input": "6000 0000 0000 0000 004",
+    "flagged": true,
+    "why": "19 digits spaced in 4s"
+  },
+  {
+    "input": "5555555555554445",
+    "flagged": false,
+    "why": "16 digits, first digit 5, fails Luhn"
+  },
+  {
+    "input": "378282246310006",
+    "flagged": false,
+    "why": "15 digits, fails Luhn"
+  },
+  {
+    "input": "1000000000000008",
+    "flagged": false,
+    "why": "16 digits that pass Luhn but start with 1"
+  },
+  {
+    "input": "7000000000000005",
+    "flagged": false,
+    "why": "passes Luhn but first digit 7"
+  },
+  {
+    "input": "8000000000000003",
+    "flagged": false,
+    "why": "passes Luhn but first digit 8"
+  },
+  {
+    "input": "9000000000000001",
+    "flagged": false,
+    "why": "passes Luhn but first digit 9"
+  },
+  {
+    "input": "0000000000000000",
+    "flagged": false,
+    "why": "passes Luhn but first digit 0"
+  },
+  {
+    "input": "1733400000000",
+    "flagged": false,
+    "why": "13-digit millisecond timestamp, starts with 1"
+  },
+  {
+    "input": "1765123456789",
+    "flagged": false,
+    "why": "another 13-digit ms timestamp"
+  },
+  {
+    "input": "A400000000000000",
+    "flagged": false,
+    "why": "Adyen-style alias: letter then 15 digits"
+  },
+  {
+    "input": "A411111111111111",
+    "flagged": false,
+    "why": "Adyen-style alias A + 15 digits"
+  },
+  {
+    "input": "A500000000000005",
+    "flagged": false,
+    "why": "Adyen-style alias, digits start with 5"
+  },
+  {
+    "input": "X4111111111111111",
+    "flagged": false,
+    "why": "letter directly before a Luhn-valid 16-digit run"
+  },
+  {
+    "input": "4111111111111111x",
+    "flagged": false,
+    "why": "letter directly after the run"
+  },
+  {
+    "input": "abc4111111111111111def",
+    "flagged": false,
+    "why": "letters on both sides"
+  },
+  {
+    "input": "44111111111111111",
+    "flagged": false,
+    "why": "17-digit run starting with 4 that fails Luhn"
+  },
+  {
+    "input": "411111111111",
+    "flagged": false,
+    "why": "12 digits: below the 13-digit minimum"
+  },
+  {
+    "input": "44444444444444444444",
+    "flagged": false,
+    "why": "20 digits: above the 19-digit maximum"
+  },
+  {
+    "input": "40000000000000000002",
+    "flagged": false,
+    "why": "20 digits that pass Luhn: above the maximum"
+  },
+  {
+    "input": "4111 - 1111 - 1111 - 1111",
+    "flagged": false,
+    "why": "space-dash-space is two separators, so runs of 4"
+  },
+  {
+    "input": "pro",
+    "flagged": false,
+    "why": "plain tier label"
+  },
+  {
+    "input": "enterprise plan, seat 4111",
+    "flagged": false,
+    "why": "a short number in text"
+  },
+  {
+    "input": "order 2026-12-07 10:00",
+    "flagged": false,
+    "why": "date and time, digit groups too short"
+  },
+  {
+    "input": "2026-12-07T10:00:00Z",
+    "flagged": false,
+    "why": "RFC 3339 timestamp"
+  },
+  {
+    "input": "V0010013018036776999990000000",
+    "flagged": false,
+    "why": "29-char PAR: digits are inside an alphanumeric token"
+  },
+  {
+    "input": "98765432109876543210",
+    "flagged": false,
+    "why": "20-digit run, starts with 9"
+  },
+  {
+    "input": "5105 1051 0510 5100",
+    "flagged": true,
+    "why": "Mastercard test number, spaced"
+  },
+  {
+    "input": "3782-822463-10005",
+    "flagged": true,
+    "why": "Amex printed 4-6-5 with dashes"
+  },
+  {
+    "input": "4111111111111111 4111111111111111",
+    "flagged": true,
+    "why": "two 16-digit numbers joined by one space read as a 32-digit run; a span of whole groups is a card number"
+  },
+  {
+    "input": "4111111111111111, 4242424242424242",
+    "flagged": true,
+    "why": "two numbers separated by a comma: each is its own run"
+  },
+  {
+    "input": "4111111111111111-4111111111111111",
+    "flagged": true,
+    "why": "two 16-digit numbers joined by one dash (over 19 digits)"
+  },
+  {
+    "input": "4111111111111111 5555555555554444",
+    "flagged": true,
+    "why": "two different numbers joined by one space"
+  },
+  {
+    "input": "5555555555554444-378282246310005",
+    "flagged": true,
+    "why": "16-digit and 15-digit numbers joined by one dash"
+  },
+  {
+    "input": "4111 1111 1111 1111 5555 5555 5555 4444",
+    "flagged": true,
+    "why": "two spaced numbers joined by one space"
+  },
+  {
+    "input": "4111-1111-1111-1111-5555-5555-5555-4444",
+    "flagged": true,
+    "why": "two dashed numbers joined by one dash"
+  },
+  {
+    "input": "order 1733400000000 4111111111111111",
+    "flagged": true,
+    "why": "a timestamp then a number: the number's span is found inside the long run"
+  },
+  {
+    "input": "4111111111111111 1733400000000",
+    "flagged": true,
+    "why": "a number then a timestamp"
+  },
+  {
+    "input": "1733400000000 1733400000001",
+    "flagged": false,
+    "why": "two 13-digit ms timestamps joined by a space: no span starts with 2 to 6"
+  },
+  {
+    "input": "1733400000000-1733400000001",
+    "flagged": false,
+    "why": "two ms timestamps joined by a dash"
+  },
+  {
+    "input": "A411111111111111 A411111111111111",
+    "flagged": false,
+    "why": "two Adyen aliases: each is letter-adjacent, so no digit run qualifies"
+  },
+  {
+    "input": "A411111111111111-4111111111111111",
+    "flagged": true,
+    "why": "the alias group is glued to the letter, but 4111111111111111 is its own span with a dash on its left"
+  },
+  {
+    "input": "41111111111111114111111111111111",
+    "flagged": false,
+    "why": "unseparated run over 19 digits stays unflagged (known limit)"
+  },
+  {
+    "input": "4111 1111 1111 1111 1",
+    "flagged": true,
+    "why": "17 digits: the span of the first four groups (4111111111111111) passes Luhn, so a run of any length is span-tested"
+  },
+  {
+    "input": "2026-1207-0001-2345",
+    "flagged": false,
+    "why": "grouped order number, 16 digits starting 2, but no span of whole groups passes Luhn"
+  },
+  {
+    "input": "4155 5501 3220 4812",
+    "flagged": false,
+    "why": "grouped phone-style number: no span of whole groups passes Luhn"
+  },
+  {
+    "input": "4111111111111",
+    "flagged": false,
+    "why": "13 digits starting 4 but Luhn invalid"
+  },
+  {
+    "input": "4737373737371",
+    "flagged": true,
+    "why": "13-digit Visa-length run, Luhn valid"
+  },
+  {
+    "input": "4737373737372",
+    "flagged": false,
+    "why": "13-digit run starting 4, Luhn invalid"
+  },
+  {
+    "input": "6737373737373737375",
+    "flagged": true,
+    "why": "19-digit run starting 6, Luhn valid"
+  },
+  {
+    "input": "67373737373737373730",
+    "flagged": false,
+    "why": "20 digits is over the 19-digit limit"
+  },
+  {
+    "input": "473737373737",
+    "flagged": false,
+    "why": "12 digits is under the 13-digit limit"
+  },
+  {
+    "input": "my card is 4111111111111111 thanks",
+    "flagged": true,
+    "why": "embedded in a sentence, standalone run"
+  },
+  {
+    "input": "card: 4111 1111 1111 1111.",
+    "flagged": true,
+    "why": "trailing full stop is not a letter or digit"
+  },
+  {
+    "input": "ref4111111111111111",
+    "flagged": false,
+    "why": "letter directly before the run"
+  },
+  {
+    "input": "1733580000000",
+    "flagged": false,
+    "why": "13-digit millisecond timestamp, first digit 1"
+  },
+  {
+    "input": "1799999999999",
+    "flagged": false,
+    "why": "13-digit ms timestamp upper range, first digit 1"
+  },
+  {
+    "input": "1737373737373737",
+    "flagged": false,
+    "why": "Luhn-valid 16 digits starting 1 is not a card network range"
+  },
+  {
+    "input": "7737373737373734",
+    "flagged": false,
+    "why": "first digit 7 is outside 2-6"
+  },
+  {
+    "input": "8737373737373732",
+    "flagged": false,
+    "why": "first digit 8 is outside 2-6"
+  },
+  {
+    "input": "9737373737373730",
+    "flagged": false,
+    "why": "first digit 9 is outside 2-6"
+  },
+  {
+    "input": "0737373737373739",
+    "flagged": false,
+    "why": "first digit 0 is outside 2-6"
+  },
+  {
+    "input": "1234567890123456",
+    "flagged": false,
+    "why": "sequential digits, first digit 1 and Luhn invalid"
+  },
+  {
+    "input": "pm_1Nabc4111111111111111",
+    "flagged": false,
+    "why": "digits inside an alphanumeric token"
+  },
+  {
+    "input": "4111111111111111, 4111111111111111",
+    "flagged": true,
+    "why": "a comma ends the run, so each is checked alone"
+  },
+  {
+    "input": "12345",
+    "flagged": false,
+    "why": "short number"
+  },
+  {
+    "input": "order 4000000000000002 failed",
+    "flagged": true,
+    "why": "Visa decline test number inside text"
+  },
+  {
+    "input": "no. 5105105105105100",
+    "flagged": true,
+    "why": "Mastercard test number after 'no.'"
+  },
+  {
+    "input": "shipment 2000000000007 pending",
+    "flagged": false,
+    "why": "13 digits starting 2, Luhn invalid"
+  },
+  {
+    "input": "2737373737373",
+    "flagged": true,
+    "why": "13 digits starting 2 and Luhn valid is flagged (accepted residual)"
+  },
+  {
+    "input": "4111111111111111\n",
+    "flagged": true,
+    "why": "trailing newline"
+  },
+  {
+    "input": "a 4111-1111-1111-1111 b",
+    "flagged": true,
+    "why": "dashed run with spaces around"
+  },
+  {
+    "input": "4111-1111 1111-1111",
+    "flagged": true,
+    "why": "mixed single separators"
+  },
+  {
+    "input": "4111--1111-1111-1111",
+    "flagged": false,
+    "why": "double dash breaks the run"
+  },
+  {
+    "input": "4111111111111111-5555555555554444",
+    "flagged": true,
+    "why": "two numbers joined by one dash, checked span by span"
+  },
+  {
+    "input": "1733580000000 1733580000001",
+    "flagged": false,
+    "why": "two 13-digit ms timestamps joined by a space, first digit 1"
+  },
+  {
+    "input": "A373176724022941 A373176724022941",
+    "flagged": false,
+    "why": "two Adyen aliases, letters adjacent so no standalone run"
+  },
+  {
+    "input": "order 2026 12 07 4111111111111111",
+    "flagged": true,
+    "why": "date groups before a number: the trailing group span is flagged"
+  },
+  {
+    "input": "555 123 4567 890 12",
+    "flagged": false,
+    "why": "grouped phone or order number with no Luhn-valid span"
+  }
+]

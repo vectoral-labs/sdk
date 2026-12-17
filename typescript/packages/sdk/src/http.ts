@@ -56,22 +56,95 @@ export interface PostOptions {
   timeoutMs?: number;
 }
 
+type HttpMethod = "GET" | "POST" | "DELETE";
+
+/** Query parameters. `undefined` values are left out of the URL. */
+export type QueryParams = Record<string, string | number | boolean | undefined>;
+
+function queryString(query: QueryParams | undefined): string {
+  if (!query) return "";
+  const params = new URLSearchParams();
+  for (const [k, v] of Object.entries(query)) {
+    if (v !== undefined) params.append(k, String(v));
+  }
+  const s = params.toString();
+  return s ? `?${s}` : "";
+}
+
+/**
+ * One path segment, escaped so an id can never reach another route. `.` and
+ * `..` survive `encodeURIComponent` and a URL parser resolves them, so
+ * `flags.get("..")` would otherwise read `/v1/` — refuse them, and the empty
+ * id, which would hit the collection route instead of the item.
+ */
+export function seg(value: string): string {
+  if (value === "" || value === "." || value === "..") {
+    throw new TypeError(`vectoral: ${JSON.stringify(value)} is not a valid id`);
+  }
+  return encodeURIComponent(value);
+}
+
 const delay = (ms: number): Promise<void> =>
   new Promise((resolve) => setTimeout(resolve, ms));
 
 /** Exponential backoff with a 5s cap. */
 const backoffMs = (attempt: number): number => Math.min(200 * 2 ** attempt, 5000);
 
+/** The longest a server's `Retry-After` can hold an automatic retry. */
+const MAX_RETRY_AFTER_MS = 10_000;
+
+/**
+ * A `Retry-After` header as milliseconds: delta-seconds or an HTTP-date.
+ * `undefined` when absent or unparseable; never negative.
+ */
+export function parseRetryAfter(
+  header: string | null | undefined,
+  now: number = Date.now(),
+): number | undefined {
+  if (header === null || header === undefined) return undefined;
+  const v = header.trim();
+  if (/^\d+$/.test(v)) return Number(v) * 1000;
+  // An HTTP-date always names its month; this keeps `-5` and the like out of
+  // Date.parse, which reads them as years.
+  const at = /[a-z]/i.test(v) ? Date.parse(v) : NaN;
+  return Number.isNaN(at) ? undefined : Math.max(0, at - now);
+}
+
 export class Transport {
   constructor(private readonly opts: TransportOptions) {}
 
   async post<T>(path: string, body: unknown, po: PostOptions): Promise<T> {
+    return this.request<T>("POST", path, body, po);
+  }
+
+  /**
+   * GET a resource. Reads change nothing server-side, so they are always
+   * safe to retry on a transient failure.
+   */
+  get<T>(path: string, query?: QueryParams): Promise<T> {
+    return this.request<T>("GET", `${path}${queryString(query)}`, undefined, {
+      idempotent: true,
+    });
+  }
+
+  /** DELETE a resource. Retried only when the caller marks it idempotent. */
+  delete<T>(path: string, po: PostOptions): Promise<T> {
+    return this.request<T>("DELETE", path, undefined, po);
+  }
+
+  private async request<T>(
+    method: HttpMethod,
+    path: string,
+    body: unknown,
+    po: PostOptions,
+  ): Promise<T> {
     const url = `${this.opts.baseUrl}${path}`;
     const maxAttempts = po.idempotent ? this.opts.retries : 0;
     let attempt = 0;
     for (;;) {
       try {
-        return await this.doPost<T>(
+        return await this.doRequest<T>(
+          method,
           url,
           body,
           Math.max(po.timeoutMs ?? 0, this.opts.timeoutMs),
@@ -80,7 +153,10 @@ export class Transport {
         const retryable = err instanceof VectoralError && err.transient;
         if (retryable && attempt < maxAttempts) {
           attempt += 1;
-          await delay(backoffMs(attempt));
+          // A server that says when to come back is believed, up to a cap, and
+          // never retried sooner than our own backoff.
+          const hinted = Math.min(err.retryAfterMs ?? 0, MAX_RETRY_AFTER_MS);
+          await delay(Math.max(backoffMs(attempt), hinted));
           continue;
         }
         throw err;
@@ -88,7 +164,12 @@ export class Transport {
     }
   }
 
-  private async doPost<T>(url: string, body: unknown, timeoutMs: number): Promise<T> {
+  private async doRequest<T>(
+    method: HttpMethod,
+    url: string,
+    body: unknown,
+    timeoutMs: number,
+  ): Promise<T> {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
     // The timer must stay armed until the BODY is consumed, not just until the
@@ -96,13 +177,14 @@ export class Transport {
     // mid-body would otherwise hang this call forever: no timeout, no retry,
     // and no fail-open verdict for a flow that is waiting on one.
     try {
-      return await this.send<T>(url, body, controller, timeoutMs);
+      return await this.send<T>(method, url, body, controller, timeoutMs);
     } finally {
       clearTimeout(timer);
     }
   }
 
   private async send<T>(
+    method: HttpMethod,
     url: string,
     body: unknown,
     controller: AbortController,
@@ -123,13 +205,13 @@ export class Transport {
     let res: Response;
     try {
       res = await this.opts.fetch(url, {
-        method: "POST",
+        method,
         headers: {
-          "Content-Type": "application/json",
+          ...(body !== undefined ? { "Content-Type": "application/json" } : {}),
           ...this.opts.authHeader,
           ...this.opts.headers,
         },
-        body: JSON.stringify(body),
+        ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
         signal: controller.signal,
       });
     } catch (err) {
@@ -152,10 +234,12 @@ export class Transport {
       } catch {
         // non-JSON error body (e.g. a load balancer HTML page); keep statusText
       }
+      const retryAfterMs = parseRetryAfter(res.headers?.get("retry-after"));
       throw new VectoralError(`vectoral ${res.status}: ${message}`, {
         code: "http_error",
         status: res.status,
         responseBody: text,
+        ...(retryAfterMs !== undefined ? { retryAfterMs } : {}),
       });
     }
 
