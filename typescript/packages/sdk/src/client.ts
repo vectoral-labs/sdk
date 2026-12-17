@@ -21,14 +21,14 @@ export interface VectoralOptions {
    * `process.env.VECTORAL_API_KEY`. Provide exactly one of `apiKey` or
    * `customerId`.
    */
-  apiKey?: string;
+  apiKey?: string | undefined;
   /**
    * Customer identifier, sent as `X-Customer-ID`. Only for a self-hosted or
    * in-VPC deployment running in header auth mode.
    */
-  customerId?: string;
+  customerId?: string | undefined;
   /** API base URL. Defaults to `VECTORAL_BASE_URL`, then the hosted endpoint. */
-  baseUrl?: string;
+  baseUrl?: string | undefined;
   /** Per-request timeout in ms. Default 5000. */
   timeoutMs?: number;
   /** Custom fetch implementation. Defaults to global fetch. */
@@ -52,7 +52,15 @@ export interface VectoralOptions {
    * you want to know when those are being dropped.
    */
   failOpen?: boolean;
-  /** Privacy-preserving prompt fingerprinting. Off unless `enabled`. */
+  /**
+   * Privacy-preserving prompt fingerprinting. **On by default**: a score call
+   * that carries `request.prompt_text_to_fingerprint` sends the unsalted
+   * fingerprint block, which anyone who can guess the prompt can confirm. (0.2.0
+   * sent nothing without a salt.) Add `{ salt, saltId }` for the salted block,
+   * or `{ enabled: false }` to stop the client computing one. A
+   * `request.prompt_fingerprint` you pass in yourself is always sent as is,
+   * whatever this option says. The text itself never leaves the process.
+   */
   fingerprint?: FingerprintOptions;
   /** Called for every fail-open failure. Default: none (silent). Wire this up. */
   onError?: (err: VectoralError, context: string) => void;
@@ -90,7 +98,10 @@ export class Vectoral {
   readonly imports: Imports;
   /** `/v1/data/status` and `/v1/integration/status`. */
   readonly data: Data;
-  /** True when prompt fingerprinting resolved to a usable salt. */
+  /**
+   * True when prompt fingerprinting is on: the unsalted default, or a usable
+   * salt. False after `enabled: false` or a rejected salt configuration.
+   */
   readonly fingerprintingActive: boolean;
 
   constructor(opts: VectoralOptions = {}) {

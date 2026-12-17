@@ -178,5 +178,17 @@ export type {
 export { generateSalt, suggestSaltId, MIN_SALT_LENGTH } from "./salt.js";
 export type { FingerprintOptions } from "./salt.js";
 
-export { computeFingerprint, conversationKey } from "./fingerprint/index.js";
-export type { ComputedFingerprint } from "./fingerprint/index.js";
+export {
+  computeFingerprint,
+  computeUnsaltedFingerprint,
+  promptFingerprintBlock,
+  conversationKey,
+  unsaltedConversationKey,
+  UNSALTED_SALT_ID,
+  RESERVED_SALT_ID_PREFIX,
+} from "./fingerprint/index.js";
+export type {
+  ComputedFingerprint,
+  PromptFingerprintOptions,
+  PromptFingerprintWire,
+} from "./fingerprint/index.js";

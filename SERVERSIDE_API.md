@@ -51,27 +51,24 @@ The response is one fused verdict over the request and account signals:
 }
 ```
 
-`score` is calibrated `[0,1]`; `tier` bands it (`medium` at `>=0.30`, `high` at
-`>=0.60`, and not a pure function of `score` — automated traffic is lifted to at
-least `medium` whatever it scored). **`tier` is the field to act on.** `reasons`
-is an open set for your logs and support conversations — never write an
+`score` is calibrated `[0,1]`; `tier` is `low`, `medium` or `high`, and cannot be
+recomputed from `score`. Use the returned `tier` for reporting. To decide whether
+to deny a request, use `action` (when your organisation has an Action Policy) and
+`blocked`. `reasons` is an open set for your logs and support conversations:
+log the full array, which can include operational codes, and never write an
 exhaustive `switch` over it.
 
 ## Step 2 — Log the verdict, do not block yet
 
 Ship in **log-only** mode first: log `score`, `tier`, and `reasons` alongside the
-request, then call the LLM as normal. New accounts start in a warm-up window
-where `shadow_mode` is `true` and `baseline_ready` is `false`, so blocking on the
-score would hit real users. Once you have watched real traffic and
-`baseline_ready` is `true`, add enforcement — for example reject `tier: "high"`
-before paying for inference.
+request, then call the LLM as normal. When you are ready to enforce, deny the
+request when `action` is `block` or `blocked` is `true`, and log `tier` for
+review. Do not gate that check on `baseline_ready`: a policy can be live before
+warm-up ends. If your organisation has no Action Policy, follow its approved
+enforcement policy.
 
-**One exception.** If `blocked` is `true`, a human manually blocked the account or
-a spend cap tripped: the tier is already forced to `high` and the score to `1.0`.
-Honour it immediately — reject without calling the LLM. Check `blocked` **on its
-own**, before the risk branch: the usual guard also requires `baseline_ready`,
-which is `false` throughout warm-up, so a combined condition lets a blocked
-account straight through.
+If `blocked` is `true`, a human manually blocked the account or a spend cap
+tripped. Honour it immediately and reject without calling the LLM.
 
 ## Step 3 — Report usage after the call
 
@@ -141,11 +138,11 @@ most importantly **account farms sharing one script**. Add these where you can:
 | `request.session_signals.ms_since_signup` | accounts that sign up and immediately hammer the API |
 | `request.session_signals.interaction_events_count` | scripted use with no real UI interaction |
 | `request.prompt_fingerprint` | prompt repetition, known-bad templates |
-| `request.prompt_fingerprint.band_keys` | **account farms sharing one script** |
+| `request.prompt_fingerprint.minhash` and `.band_keys` | **account farms sharing one script** |
 | `account.context.plan_type`, `has_payment_method` | account risk |
 | `account.context` trial, card and hint fields (below) | free-trial abuse, card reuse across accounts |
 | `request.ad.eligible`, or per-turn ad counts (below) | ad-shortfall: accounts that suppress or dodge ads |
-| `model` on the post-call event | reseller model mix |
+| `model` on the post-call event | model mix per account |
 
 `session_signals` has three states: omitting the block skips session signals
 entirely, while sending it (even `{}`) makes them participate, and
@@ -153,12 +150,47 @@ entirely, while sending it (even `{}`) makes them participate, and
 data". Send it when you can measure it, omit it when you cannot.
 
 `prompt_fingerprint` is computed **in your process** from the prompt text; we
-never receive the prompt itself. `band_keys` is optional inside that block —
-skipping it leaves cross-account reuse undetectable, so send it.
+never receive the prompt itself. `minhash` and `band_keys` are optional inside
+that block, but they go together: send both or neither, because a block with
+only one of them is dropped. Send `band_keys` together with `minhash` to help
+find similar prompts across accounts. `band_keys` is 16 signed 64-bit integers written as
+decimal strings, and `minhash` is the base64 of 128 bytes.
+
+The default block is **unsalted**: every hash uses the same fixed seed,
+`salt_id` is `vectoral:unsalted-v1`, and `simhash_global` is present and equal to
+`simhash`. A secret salt of your own, with a `salt_id` you choose for its era, is
+optional: kept secret, it makes a guessed prompt harder to check against your
+salted fields. A salted block has no `simhash_global` unless you share it
+deliberately (that field is unsalted, so anyone with a guess can compare it), and
+must never send one equal to its `simhash`.
+
+Fingerprint the user-authored messages of the request in order, leaving out
+system and assistant turns. Either kind of block may carry a `conversation_key`
+of at most 256 UTF-8 bytes, so the turns of one chat are not read as the same
+prompt repeated. Use the same conversation ID on every turn, in either mode. The ID is sent as
+you give it, so use an opaque ID and never one that is itself sensitive, such as
+an unsalted hash of the first message sent in a salted block. If
+an ID is longer than 256 bytes, send `c_` plus 16 hex digits of the XXH64 of its
+bytes instead, with the block's seed (0 when unsalted, the salt's seed when
+salted), or the server drops the whole block. If you have no ID, derive the key
+from the normalized **first** user message, never from the whole growing text:
+`c_` plus 16 hex digits of the XXH64 of its normalized tokens joined by single
+spaces, with the same seed. A salted block must never carry a key hashed with
+seed 0. With neither an ID nor a first message, or a first message that normalizes to no tokens, send no key. Vectoral never
+generates or stores your salt.
+
+In TypeScript, `promptFingerprintBlock(text)` from `@vectoral-labs/sdk` builds
+the block in one call (see [`SERVERSIDE_TS.md`](SERVERSIDE_TS.md)). In any other
+language, follow the recipe at
+<https://docs.vectoral.com/integration/prompt-fingerprints> and check your
+output against the published test vectors,
+[`fingerprint-test-vectors.json`](typescript/packages/sdk/src/fingerprint/testdata/fingerprint-test-vectors.json),
+which cover both modes. A malformed block can be dropped while the score call still succeeds, so check your output against the public vectors.
 
 Do **not** implement `request.prompt_text` on your own judgement: it sends actual
-prompt content to Vectoral and unlocks nothing the fingerprint does not. The
-fingerprint is the privacy-preserving equivalent.
+prompt content to Vectoral. Use the fingerprint for prompt reuse checks. The SDK
+strips only the local input `request.prompt_text_to_fingerprint`; an explicit
+`request.prompt_text` is sent as you set it.
 
 **Trial, card and risk-hint fields.** `account.context` (inline on `/v1/score`,
 or stored with `POST /v1/accounts/{id}/context` and `POST /v1/identity`, which
@@ -327,9 +359,13 @@ against a freshly-loaded history; you would be measuring a column of zeros. Use
 - **The key is server-side only.** Never ship `vg_live_…` to a browser or a
   mobile binary.
 - **Pass an `event_id`** on anything your caller may retry. A repeated `event_id`
-  replays the stored verdict instead of scoring twice. Note the replay does not
-  restore `baseline_ready` or `blocked` (both come back `false`), so a replayed
-  verdict can slip past the usual guard — `score` and `tier` are restored.
+  replays the stored verdict instead of scoring twice. A replay carries the
+  stored `blocked` state and the stored policy `action` when there was one, so the
+  same deny check works. It does not restore `baseline_ready`, which reads
+  `false`. One exception: an older server without the Action Policy can replay a
+  blocked call with `blocked: false`. The block's code (`account_blocked`, or one
+  starting with `spend_cap_exceeded`) is still in `reasons`, so on a replay
+  refuse on those codes as well.
 
 ## Browser-side signals
 
@@ -350,4 +386,4 @@ so it fits an API-path project.
 
 - [Inference scoring](docs/concepts/inference-scoring.md) — the score → call → telemetry loop
 - [Registration screening](docs/concepts/registration-screening.md) — scoring a signup before the account exists
-- [Salts](docs/concepts/salts.md) — read before enabling prompt fingerprinting
+- [Salts](docs/concepts/salts.md): choosing a salt, or the unsalted default

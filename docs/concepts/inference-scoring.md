@@ -10,7 +10,7 @@ const verdict = await vectoral.inference.score({
   request: { ip: req.ip, model_requested: "claude-opus-5" },
 });
 
-if (verdict.tier === "high") return refuse();
+if (verdict.blocked || verdict.action === "block") return refuse();
 
 const completion = await llm.complete(prompt);
 
@@ -40,7 +40,7 @@ with an `event_id`, or queue it — but do not swallow it.
 ```ts
 {
   score: 0.83,            // calibrated [0,1]; 0 = clean
-  tier: "high",           // medium at >=0.30, high at >=0.60
+  tier: "high",           // low, medium or high; use it for reporting
   reasons: ["machine_paced", "birth_cohort"],
   baseline_ready: true,
   shadow_mode: false,
@@ -52,13 +52,21 @@ with an `event_id`, or queue it — but do not swallow it.
 never masks or pins its verdict — there is no warm-up window in which it is safe
 to act on the response without thinking.
 
-Two advisory flags come with it, and acting on them is your decision:
+Two advisory flags come with it:
 
-- **`baseline_ready: true`** — we are actively scoring.
-- **`shadow_mode: true`** — you are inside the warm-up window, which is set on
-  your account, not per end-user. The verdict is still the real one, so if you
-  want to observe rather than enforce during warm-up, **you have to branch on
-  this yourself.**
+- **`baseline_ready: true`**: we are actively scoring.
+- **`shadow_mode: true`**: shadow mode is on for your account, not per end-user.
+  With the Action Policy on, it follows the policy's own shadow setting, which
+  can end before warm-up does or run past it. The verdict is still the real one,
+  and a suppressed policy block shows as `action: "allow"` with the block in
+  `policy_action`. A manual block or enforced spend cap is not suppressed. Do not
+  use these flags to hold back a block: refuse when `blocked` is true or `action`
+  is `block`, as in the example above. On an idempotent replay `baseline_ready`
+  reads `false`; `blocked` and the stored policy `action` are restored, except
+  that an older server without the Action Policy can replay a blocked call with
+  `blocked: false`. The block's code (`account_blocked`, or one starting with
+  `spend_cap_exceeded`) is still in `reasons`, so on a `duplicate: true`
+  response refuse on those codes too.
 
 `algorithm`, `algorithm_version` and `service_version` are diagnostics. Log
 them; do not branch on them. They are opaque strings and new values can appear
@@ -66,10 +74,9 @@ without a version bump.
 
 ## Reasons
 
-`reasons` names up to three contributing factors from the scoring algorithm,
-most significant first, plus any operational codes — so a response can carry
-more than three. They are for your logs and for support conversations — **the
-field to act on is `tier`**.
+`reasons` names the contributing factors from the scoring algorithm, plus any operational codes. They are for your logs and for support conversations. Log the
+full array; it can include operational codes. To decide whether to deny, use
+`action` and `blocked`, and log `tier` for review.
 
 **The set is open.** Reasons are produced by the scoring algorithm running
 server-side, which ships independently of the SDK, so a code you have never seen
@@ -136,7 +143,7 @@ not deployed `@vectoral-labs/browser`, you will never see one.
 | --- | --- |
 | `account_id` | Required. The join key for all scoring history — stable per end user, not per session |
 | `request.ip` | The IP **your server** observed, from your trusted proxy header. A browser-reported IP is worth nothing |
-| `session_id` | Stored for forensic correlation, and doubles as the conversation key for prompt fingerprints |
+| `session_id` | Stored for forensic correlation. The SDK also sends it as the prompt fingerprint's `conversation_key`, in either mode (ids over 256 UTF-8 bytes are hashed down). Without a `session_id` the SDK sends no key |
 | `request.model_requested` | Model-mix features |
 | `request.estimated_prompt_tokens` | Cost projection before the call |
 | `account.first_seen` | Account age; sharply improves early scoring |
@@ -155,18 +162,22 @@ will match a label that happens to share one, and blame the SDK for a leak that
 did not happen. Prefer stable internal labels, and never put user-supplied text
 in these fields.
 
-The prompt itself is the exception and the one that matters.
-`prompt_text_to_fingerprint` is **always** stripped before the request is built —
-whether or not fingerprinting is configured — so the raw text is never in the
-body. Verify it on your own wire if you like.
+The local fingerprint input is the exception that matters.
+`prompt_text_to_fingerprint` is **always** stripped before the request is built,
+whether or not fingerprinting is configured. An explicit `request.prompt_text`
+(Deep Mode) is not stripped and is sent as you set it. Verify it on your own wire
+if you like.
 
 What is *not* unconditional is the fingerprint. One is computed and attached only
-when fingerprinting is configured, the call actually carries text, and that text
-clears the minimum length: 8 words, or about 12 Chinese or Korean characters
-(24 kana). Below it there is not enough to hash stably, so nothing is sent
-rather than something noisy. The SDK warns once via `onWarning`
-in the first two cases, so a misconfiguration surfaces instead of looking like
-clean traffic. See [fingerprinting](fingerprinting.md).
+when the call actually carries text, fingerprinting has not been switched off
+(`fingerprint: { enabled: false }`), and that text clears the minimum length: 8 words, or about 12 Chinese or Korean
+characters (24 kana). That
+describes the block the client computes. A `request.prompt_fingerprint` you
+build yourself and pass in is sent as is, even when the client is switched off or
+holds a different salt.
+Below it there is not enough to hash stably, so nothing is sent rather
+than something noisy. With no salt configured the block is unsalted; with a
+salt and `saltId` it is salted. See [fingerprinting](fingerprinting.md).
 
 ### `session_signals` has three states, not two
 
@@ -181,9 +192,9 @@ cannot, and do not fill it with zeros to look complete.
 
 ## Prompt fingerprinting
 
-Optional, off by default, and the reason a reseller farm running one prompt
-across a thousand accounts is visible at all. Prompt text never leaves your
-process:
+On by default for eligible `prompt_text_to_fingerprint` input. Pass the user's
+message in `request.prompt_text_to_fingerprint` to check for prompt reuse. The
+text never leaves your process:
 
 ```ts
 request: { prompt_text_to_fingerprint: userPrompt }

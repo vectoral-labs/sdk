@@ -20,16 +20,20 @@ const vectoral = new Vectoral({ apiKey: process.env.VECTORAL_API_KEY });
 | `failOpen` | `true` | Scoring calls degrade instead of throwing |
 | `fetch` | global `fetch` | Any `(url, init) => Promise<Response>` |
 | `headers` | `{}` | Merged into every request |
-| `fingerprint` | off | Prompt fingerprinting; see [salts](../concepts/salts.md) |
+| `fingerprint` | unsalted block | `{ salt, saltId }` for the salted block, `{ enabled: false }` to stop the client computing one; `saltId` must not start with `vectoral:`; see [salts](../concepts/salts.md) |
 | `onError` | none | `(err, context)` for every fail-open failure. Wire this up |
 | `onWarning` | `console.warn` | Non-fatal configuration problems |
 
 Throws `VectoralConfigError` for a missing credential, both credentials, no
-`fetch`, or `fingerprint.shareGlobal` without `enabled`. Everything else about
-fingerprint configuration warns and disables rather than throwing.
+`fetch`, or `fingerprint.shareGlobal` together with `enabled: false`. Everything
+else about fingerprint configuration warns and disables rather than throwing.
 
-`vectoral.fingerprintingActive` reports whether prompt fingerprinting resolved to
-a usable salt.
+`vectoral.fingerprintingActive` reports whether prompt fingerprinting is on. It
+is true by default (unsalted counts) and false after `enabled: false` or a
+rejected salt configuration. In that state the client computes no fingerprint,
+but a `request.prompt_fingerprint` you pass in yourself (from
+`promptFingerprintBlock`, for example) is still sent as is, with any `salt_id`
+it carries. The client does not check or replace a block you built.
 
 ## `vectoral.registrations`
 
@@ -132,9 +136,8 @@ const verdict = await vectoral.inference.score({
 });
 ```
 
-Returns `score`, `tier` (`"low" | "medium" | "high"` — medium at `>=0.30`,
-high at `>=0.60`, and note the tier is not a pure function of the score:
-automated traffic is lifted to at least medium whatever it scored), `reasons`,
+Returns `score`, `tier` (`"low" | "medium" | "high"`; use it for reporting, and
+`action` and `blocked` to decide whether to deny), `reasons`,
 `baseline_ready`, `shadow_mode`, `deep_mode_active`, `blocked`, and on a fail-open failure
 `degraded: true`.
 
@@ -231,8 +234,16 @@ identifier or hint member) is sent once, under the server's own name. `imports.s
 `ImportValidationError`, before any request, for a batch without 1 to 1,000
 events.
 
-`request.prompt_text_to_fingerprint` is **always stripped from the wire**, with
-or without fingerprinting configured, and your request object is never mutated.
+For inference scoring, `shadow_mode` is true while shadow mode is on for your
+account. With the Action Policy on, it follows the policy's shadow setting rather
+than the warm-up window. In that state a policy block the server would have made
+is suppressed: `action` is `"allow"` and `policy_action` holds the block. A manual block or
+an enforced spend cap is not suppressed, so check `blocked` as well.
+
+`request.prompt_text_to_fingerprint` is **always stripped from the wire**, in
+either mode and with fingerprinting off, and your request object is never
+mutated. Pass it and the SDK attaches the unsalted `prompt_fingerprint` block
+with no other configuration; add a salt to get the salted block instead.
 
 ### `.postCall(event) → Promise<OkResponse>`
 
@@ -554,16 +565,57 @@ try {
 import { generateSalt, suggestSaltId } from "@vectoral-labs/sdk";
 ```
 
-`generateSalt()` returns 32 random bytes as hex. `suggestSaltId()` returns
-`s_YYYY_MM`. Both are for bootstrapping and rotation — call them in a one-off
-script, never at process start. See [salts](../concepts/salts.md).
+`generateSalt()` returns 32 random bytes as hex. `suggestSaltId()` returns the
+current month plus a random suffix, such as `s_2026_09_3fa1`. Each call draws a
+fresh suffix, which can repeat, so check the ID is not one you have used. Both are for bootstrapping and rotation: call them in
+a one-off script, never at process start, and **store the generated ID next to
+the salt** instead of recomputing it on each server. See
+[salts](../concepts/salts.md).
 
 ## Low-level fingerprinting
 
 ```ts
-import { computeFingerprint, conversationKey } from "@vectoral-labs/sdk";
+import { promptFingerprintBlock } from "@vectoral-labs/sdk";
+
+// Unsalted (default): the block to put in request.prompt_fingerprint.
+const prompt_fingerprint = promptFingerprintBlock(promptText);
+
+// Salted: pass your own salt and the name of its era.
+const salted = promptFingerprintBlock(promptText, { salt, saltId: "acme-2026-09" });
 ```
 
-Exported for integrations that precompute fingerprints (a proxy, a batch
+`promptFingerprintBlock(text, opts?)` returns the wire block, or `undefined`
+when the text is under the minimum length (8 words, or the CJK equivalent). Without `salt` it is the unsalted
+block (`salt_id` `vectoral:unsalted-v1`, `simhash_global` equal to `simhash`).
+With `{ salt, saltId }` it is the salted block, with no `simhash_global` unless
+you pass `shareGlobal`. Pass the user-authored messages of the request in order
+as `text`, leaving out system and assistant turns.
+
+The `conversation_key` is your `conversationKey` option, else a hash of
+`firstUserMessage` (with your salt when salted, with the global seed when
+unsalted), else none. A `firstUserMessage` that is empty or only whitespace
+gives no key. It is never derived from `text`, which grows every turn.
+Pass the same `conversationKey`, or the chat's first user message, on every turn.
+A `conversationKey` of 256 UTF-8 bytes or fewer is sent exactly as you pass it, so
+use an opaque conversation id, not one that is itself sensitive (for example a
+hash you computed without your salt). When you want the SDK to hash for you,
+pass `firstUserMessage` instead: it is hashed with your salt when salted. An id
+over 256 bytes is replaced with `c_` plus a hash of it, so the server does not
+drop the block. The automatic client sends your `session_id` as
+the key, or no key when there is none.
+
+```ts
+const block = promptFingerprintBlock(allUserMessagesJoined, {
+  firstUserMessage,      // the same on every turn of the chat
+});
+```
+
+It throws when only one of `salt` and `saltId` is set, when either is empty, or
+when `saltId` starts with the reserved `vectoral:` prefix.
+
+Use it for integrations that precompute fingerprints (a proxy, a batch
 importer) and attach `request.prompt_fingerprint` themselves. Most callers
 should use `prompt_text_to_fingerprint` and let the SDK do it.
+`computeUnsaltedFingerprint(text)`, `computeFingerprint(text, salt, opts)` and
+`conversationKey(firstUserMessage, salt)` and
+`unsaltedConversationKey(firstUserMessage)` are the lower-level pieces.

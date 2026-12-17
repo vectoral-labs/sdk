@@ -18,8 +18,6 @@ import {
   Vectoral,
   RegistrationTier,
   VectoralError,
-  generateSalt,
-  suggestSaltId,
 } from "../packages/sdk/src/index.js";
 
 const baseUrl = process.env.VECTORAL_BASE_URL;
@@ -67,10 +65,10 @@ if (!emailDomain) {
       "There is no safe default. A reserved domain (example.com and friends) cannot\n" +
       "receive mail, so it trips email_infrastructure on every run and no signup can\n" +
       "produce a clean score — and after enough runs the domain also picks up\n" +
-      "disposable_email and email_reputation inside your tenant, which does take it\n" +
-      "out of tier 0. That decays on its own (seven days), but not inside the session\n" +
-      "you are testing in. Any other fixed default would put every reader's demo\n" +
-      "traffic on one domain, which is the same problem with a worse blast radius.",
+      "disposable_email and email_reputation inside your tenant, which can affect\n" +
+      "later results. Use a domain you control that can receive email. Any other fixed\n" +
+      "default would put every reader's demo traffic on one domain, which is the same\n" +
+      "problem with a worse blast radius.",
   );
   process.exit(1);
 }
@@ -89,13 +87,9 @@ if (isReserved(emailDomain)) {
 const vectoral = new Vectoral({
   baseUrl,
   onError: (err, context) => console.warn(`  ! degraded [${context}]: ${err.message}`),
-  fingerprint: {
-    enabled: true,
-    // A real deployment reads these from a secret manager. Generating one here
-    // is fine only because nothing in this script is compared across runs.
-    salt: process.env.VECTORAL_FINGERPRINT_SALT ?? generateSalt(),
-    saltId: process.env.VECTORAL_FINGERPRINT_SALT_ID ?? suggestSaltId(),
-  },
+  // No fingerprint option: with no salt variables set, the unsalted block is
+  // sent. To use a salt, add fingerprint: { salt, saltId } or set
+  // VECTORAL_FINGERPRINT_SALT and VECTORAL_FINGERPRINT_SALT_ID.
 });
 
 const accountId = `demo_${randomUUID().slice(0, 8)}`;
@@ -123,7 +117,7 @@ const verdict = await vectoral.registrations.score({
 });
 console.log(`   tier=${verdict.tier} score=${verdict.score} degraded=${verdict.degraded}`);
 if (verdict.reasons.length) console.log(`   reasons: ${verdict.reasons.join(", ")}`);
-if (verdict.shadow_mode) console.log("   (warm-up window: tier is pinned to 0)");
+if (verdict.shadow_mode) console.log("   (shadow mode is on for this account)");
 
 // Compare, never switch — the tier scale is open-ended.
 if (verdict.tier >= RegistrationTier.StepUp) console.log("   -> would require payment");
