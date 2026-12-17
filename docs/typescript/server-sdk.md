@@ -218,7 +218,8 @@ as `text`, leaving out system and assistant turns.
 
 The `conversation_key` is your `conversationKey` option, else a hash of
 `firstUserMessage` (with your salt when salted, with the global seed when
-unsalted), else none. It is never derived from `text`, which grows every turn.
+unsalted), else none. A `firstUserMessage` that is empty or only whitespace
+gives no key. It is never derived from `text`, which grows every turn.
 Pass the same `conversationKey`, or the chat's first user message, on every turn.
 A `conversationKey` of 256 UTF-8 bytes or fewer is sent exactly as you pass it, so
 use an opaque conversation id, not one that is itself sensitive (for example a

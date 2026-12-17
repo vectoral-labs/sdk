@@ -91,6 +91,21 @@ describe("promptFingerprintBlock argument rules", () => {
     ).toBe(unsaltedConversationKey("a b c"));
   });
 
+  it("a first message with no tokens gives no conversation_key, in both modes", () => {
+    for (const opts of [{}, { salt, saltId: "s1" }]) {
+      for (const firstUserMessage of ["", "   ", "\n\t ", "\u3000"]) {
+        expect(promptFingerprintBlock(text, { ...opts, firstUserMessage })).not.toHaveProperty(
+          "conversation_key",
+        );
+      }
+    }
+    // a given id still wins over an empty first message
+    expect(
+      promptFingerprintBlock(text, { conversationKey: "chat_1", firstUserMessage: " " })
+        ?.conversation_key,
+    ).toBe("chat_1");
+  });
+
   it("a growing multi-turn prompt keeps one key, in both modes", () => {
     const first = "please summarize the quarterly report for the finance team today";
     const turns = [first, `${first}\nnow list the three biggest risks you found`, `${first}\nnow list the three biggest risks you found\nand draft an email about them`];

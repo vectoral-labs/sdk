@@ -118,12 +118,18 @@ export interface PromptFingerprintOptions {
    * The conversation's first user message. Used only when `conversationKey` is
    * not given: the key becomes a hash of this message, with your salt when
    * salted and with the global seed when unsalted. Pass it on every turn.
-   * Leave both out and the block carries no `conversation_key`.
+   * Leave both out, or pass an empty or whitespace-only message, and the block
+   * carries no `conversation_key`.
    */
   firstUserMessage?: string | undefined;
 }
 
 const MAX_CONVERSATION_KEY_BYTES = 256;
+
+/** True when the message has at least one token, so hashing it means something. */
+function hasTokens(message: string | undefined): message is string {
+  return message !== undefined && normalizeTokens(message, true).length > 0;
+}
 
 /** The key as sent: a caller id that is too long for the server is hashed. */
 function wireConversationKey(id: string, seed: bigint): string {
@@ -142,7 +148,8 @@ function wireConversationKey(id: string, seed: bigint): string {
  *
  * `conversation_key`, in either mode: your `conversationKey` when given, else a
  * hash of `firstUserMessage` (salted with your salt, or with the global seed
- * when unsalted), else none. The key must stay the same across the turns of a
+ * when unsalted), else none. A `firstUserMessage` that is empty or only
+ * whitespace gives no key. The key must stay the same across the turns of a
  * chat, so pass your conversation id or the first user message on every turn;
  * never derive it from `text`, which grows. The salted derivation from
  * `firstUserMessage` always uses your salt. A `conversationKey` you pass is sent
@@ -174,7 +181,7 @@ export function promptFingerprintBlock(
     };
     const key = opts.conversationKey
       ? wireConversationKey(opts.conversationKey, GLOBAL_SEED)
-      : opts.firstUserMessage
+      : hasTokens(opts.firstUserMessage)
         ? unsaltedConversationKey(opts.firstUserMessage)
         : undefined;
     if (key !== undefined) block.conversation_key = key;
@@ -206,7 +213,7 @@ export function promptFingerprintBlock(
   };
   const key = opts.conversationKey
     ? wireConversationKey(opts.conversationKey, saltSeed(salt))
-    : opts.firstUserMessage
+    : hasTokens(opts.firstUserMessage)
       ? conversationKey(opts.firstUserMessage, salt)
       : undefined;
   if (key !== undefined) block.conversation_key = key;

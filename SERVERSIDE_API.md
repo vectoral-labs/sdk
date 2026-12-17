@@ -174,7 +174,7 @@ salted), or the server drops the whole block. If you have no ID, derive the key
 from the normalized **first** user message, never from the whole growing text:
 `c_` plus 16 hex digits of the XXH64 of its normalized tokens joined by single
 spaces, with the same seed. A salted block must never carry a key hashed with
-seed 0. With neither an ID nor a first message, send no key. Vectoral never
+seed 0. With neither an ID nor a first message, or a first message that normalizes to no tokens, send no key. Vectoral never
 generates or stores your salt.
 
 In TypeScript, `promptFingerprintBlock(text)` from `@vectoral-labs/sdk` builds
