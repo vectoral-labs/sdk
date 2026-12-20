@@ -1,6 +1,6 @@
 {
  "version": 1,
- "description": "Test vectors for the prompt_fingerprint v1 block, generated from the normative Go implementation. Per case: text in, expected block out (null when the normalized text has fewer than 8 tokens: send no block). Pipeline: NFKC, full Unicode lowercase, ASCII digit runs bucketed (1->0, 2-3->00, 4+->000), split on Unicode whitespace, keep the head up to 32768 bytes of space-joined tokens, then word 3-gram shingles (deduplicated, first-occurrence order). simhash and minhash hash the shingles; exact_hash hashes exact_input, the same pipeline WITHOUT digit bucketing, joined by single spaces. Every hash is xxHash64 with the case's seed. unsalted: seed is 0, salt_id is vectoral:unsalted-v1, simhash_global equals simhash, conversation_key included (the caller's session id when it has one, else c_ + 16 hex of xxHash64 of the digit-bucketed tokens of the first user message joined by spaces, seed 0). salted: seed is xxHash64(UTF-8 salt, seed 0), no simhash_global, conversation_key included (the same fallback with the salt seed). Vector texts stand for the first user message. intermediate lists tokens and exact_input only up to a cap (token_count and shingle_count are always complete; for short CJK text, shingle_count counts the character-stream shingles the block is built from, while normalized_tokens stays the whitespace stream).",
+ "description": "Test vectors for the prompt_fingerprint v1 block, generated from the normative Go implementation. Per case: text in, expected block out (null when the text is too short: send no block). Pipeline: NFKC, full Unicode lowercase, ASCII digit runs bucketed (1->0, 2-3->00, 4+->000), split on Unicode whitespace, keep the head up to 32768 bytes of space-joined tokens, then word 3-gram shingles (deduplicated, first-occurrence order). Text with 8 or more tokens uses those tokens. Text with fewer gets a block only through the Chinese, Japanese and Korean fallback: count units (3 for a token with no CJK character, else 2 per Han character or Hangul syllable and 1 per kana or lone jamo, from cjk-ranges.json, fixed at Unicode 16.0), and at 24 or more split each CJK character into its own token and shingle that stream, provided nothing is dropped by the head; see step 2 of https://docs.vectoral.com/integration/prompt-fingerprints. Text under 8 tokens without enough CJK gets null. simhash and minhash hash the shingles; exact_hash hashes exact_input, the same pipeline WITHOUT digit bucketing, joined by single spaces. Every hash is xxHash64 with the case's seed. unsalted: seed is 0, salt_id is vectoral:unsalted-v1, simhash_global equals simhash, conversation_key included (the caller's session id when it has one, else c_ + 16 hex of xxHash64 of the digit-bucketed tokens of the first user message joined by spaces, seed 0). salted: seed is xxHash64(UTF-8 salt, seed 0), no simhash_global, conversation_key included (the same fallback with the salt seed). Vector texts stand for the first user message. intermediate lists tokens and exact_input only up to a cap (token_count and shingle_count are always complete; for short CJK text, shingle_count counts the character-stream shingles the block is built from, while normalized_tokens stays the whitespace stream).",
  "cases": [
   {
    "name": "unsalted/golden_ascii_basic",
@@ -2737,6 +2737,220 @@
     "exact_input": "请用中文总结下面这篇文章的主要观点,并列出三个关键结论。 日本語でもお願いします。 한국어로도 요약해 주세요 감사합니다 지금 바로",
     "exact_input_truncated": false,
     "shingle_count": 6,
+    "seed": "642a94958e71e6c5"
+   }
+  },
+  {
+   "name": "unsalted/cjk_supplementary_han_24_units",
+   "text": "𠀀𠀇𠀎𠀕𠀜𠀣𠀪𠀱𠀸𠀿𠁆𠁍",
+   "mode": "unsalted",
+   "block": {
+    "v": 1,
+    "salt_id": "vectoral:unsalted-v1",
+    "simhash": "4d0900284914e354",
+    "exact_hash": "1075d43c62461ff4",
+    "minhash": "0YkTAwHahi47CKXPCs7hQQ3O/gGmcKsc9LBYhpcUAqOyRLf6gcrQhv56gF0lvm+akKszOhfdPugdGVaM6XCfd1QByWsy3Lm0Wfi4C2yMsLZ4HASaIxWGej7m45DH1v0yb4Sg4/3PMu9wvU7aNYg77RGP9zX8RCIE6HkHSjLXmmw=",
+    "band_keys": [
+     "3954316954682954595",
+     "-5085541111613989048",
+     "280276859516872456",
+     "-5996162124267554069",
+     "-8595838885864661591",
+     "3725696014248189625",
+     "6452797979795797280",
+     "-3503436900785837633",
+     "-1513752371536026384",
+     "-5786194533830538271",
+     "7499280949381956799",
+     "3975657556763036721",
+     "6366615179329637411",
+     "8867864285439400202",
+     "2661259480455357523",
+     "-7714660657297216008"
+    ],
+    "simhash_global": "4d0900284914e354",
+    "conversation_key": "c_1075d43c62461ff4"
+   },
+   "intermediate": {
+    "token_count": 1,
+    "normalized_tokens": [
+     "𠀀𠀇𠀎𠀕𠀜𠀣𠀪𠀱𠀸𠀿𠁆𠁍"
+    ],
+    "normalized_tokens_truncated": false,
+    "exact_input": "𠀀𠀇𠀎𠀕𠀜𠀣𠀪𠀱𠀸𠀿𠁆𠁍",
+    "exact_input_truncated": false,
+    "shingle_count": 10,
+    "seed": "0000000000000000"
+   }
+  },
+  {
+   "name": "salted/cjk_supplementary_han_24_units",
+   "text": "𠀀𠀇𠀎𠀕𠀜𠀣𠀪𠀱𠀸𠀿𠁆𠁍",
+   "mode": "salted",
+   "salt": "0123456789abcdef0123456789abcdef",
+   "salt_id": "s_2026_12",
+   "block": {
+    "v": 1,
+    "salt_id": "s_2026_12",
+    "simhash": "14a693c699034209",
+    "exact_hash": "07a51386ad40dc47",
+    "minhash": "Bic29C0swEVOh2kOqCmxe0cbSGCZbD3Sqc+u8aAKITPyZQEqlAzayYCZh81fAzQtgBoY7xec9Fntb35uNIL9USnACLFJTLNBtwkfnbbB6ockNbsGSDxOz1I0i9/0+55ZJODzBzWwxy/zyZj3zcIvdvLuQOxAzWJbLi0Qjdrmw+Q=",
+    "band_keys": [
+     "-3069588142248916376",
+     "6122462072533537986",
+     "1012540308361235146",
+     "1732845416626395634",
+     "-5356198121544260401",
+     "-4718698169992781028",
+     "2364004470909051501",
+     "218419734378775107",
+     "2719018957132366589",
+     "-585879924931315058",
+     "-6520370504405912040",
+     "-4819474863806861537",
+     "8164208428412411176",
+     "-3786863473248452112",
+     "-3550134576665411765",
+     "-2954854375035979956"
+    ],
+    "conversation_key": "c_07a51386ad40dc47"
+   },
+   "intermediate": {
+    "token_count": 1,
+    "normalized_tokens": [
+     "𠀀𠀇𠀎𠀕𠀜𠀣𠀪𠀱𠀸𠀿𠁆𠁍"
+    ],
+    "normalized_tokens_truncated": false,
+    "exact_input": "𠀀𠀇𠀎𠀕𠀜𠀣𠀪𠀱𠀸𠀿𠁆𠁍",
+    "exact_input_truncated": false,
+    "shingle_count": 10,
+    "seed": "642a94958e71e6c5"
+   }
+  },
+  {
+   "name": "unsalted/cjk_supplementary_han_22_units",
+   "text": "𠀀𠀇𠀎𠀕𠀜𠀣𠀪𠀱𠀸𠀿𠁆",
+   "mode": "unsalted",
+   "block": null,
+   "intermediate": {
+    "token_count": 1,
+    "normalized_tokens": [
+     "𠀀𠀇𠀎𠀕𠀜𠀣𠀪𠀱𠀸𠀿𠁆"
+    ],
+    "normalized_tokens_truncated": false,
+    "exact_input": "𠀀𠀇𠀎𠀕𠀜𠀣𠀪𠀱𠀸𠀿𠁆",
+    "exact_input_truncated": false,
+    "shingle_count": 0,
+    "seed": "0000000000000000"
+   }
+  },
+  {
+   "name": "salted/cjk_supplementary_han_22_units",
+   "text": "𠀀𠀇𠀎𠀕𠀜𠀣𠀪𠀱𠀸𠀿𠁆",
+   "mode": "salted",
+   "salt": "0123456789abcdef0123456789abcdef",
+   "salt_id": "s_2026_12",
+   "block": null,
+   "intermediate": {
+    "token_count": 1,
+    "normalized_tokens": [
+     "𠀀𠀇𠀎𠀕𠀜𠀣𠀪𠀱𠀸𠀿𠁆"
+    ],
+    "normalized_tokens_truncated": false,
+    "exact_input": "𠀀𠀇𠀎𠀕𠀜𠀣𠀪𠀱𠀸𠀿𠁆",
+    "exact_input_truncated": false,
+    "shingle_count": 0,
+    "seed": "642a94958e71e6c5"
+   }
+  },
+  {
+   "name": "unsalted/cjk_supplementary_mixed",
+   "text": "hi 𪜀𪜅𪜊𪜏𪜔𪜙のテスト𰀀𱍊 ok",
+   "mode": "unsalted",
+   "block": {
+    "v": 1,
+    "salt_id": "vectoral:unsalted-v1",
+    "simhash": "18f85422c8010803",
+    "exact_hash": "c884f6372469acaf",
+    "minhash": "SXx5w7ePKqF9LmwNjG0TrBwdbq39ywM1xKj84r7xfLywjLyd4Ii8HQxrCMQqQmCX2XJje0/FWOsJI0+VIqRVBLC3D0myiWsFYqiBmXXgTNQHZKQP4kqJ+ibLv/ojkMW1xKo3T62qfSD5Uu3eqf75przMzb8t6uXjd9sbYWd04w8=",
+    "band_keys": [
+     "723457432400232343",
+     "-310246612931590858",
+     "-5076649901877170344",
+     "-2506123202875773366",
+     "-6773931728349955151",
+     "6157535875150351436",
+     "-1321427913437318015",
+     "8503824714663573238",
+     "7375752868346735825",
+     "3703146814765117084",
+     "4254872341091189532",
+     "-5907640801051238474",
+     "6042784003539670995",
+     "1351680168638975962",
+     "-6289871548910198090",
+     "6285066502644280968"
+    ],
+    "simhash_global": "18f85422c8010803",
+    "conversation_key": "c_c884f6372469acaf"
+   },
+   "intermediate": {
+    "token_count": 3,
+    "normalized_tokens": [
+     "hi",
+     "𪜀𪜅𪜊𪜏𪜔𪜙のテスト𰀀𱍊",
+     "ok"
+    ],
+    "normalized_tokens_truncated": false,
+    "exact_input": "hi 𪜀𪜅𪜊𪜏𪜔𪜙のテスト𰀀𱍊 ok",
+    "exact_input_truncated": false,
+    "shingle_count": 12,
+    "seed": "0000000000000000"
+   }
+  },
+  {
+   "name": "salted/cjk_supplementary_mixed",
+   "text": "hi 𪜀𪜅𪜊𪜏𪜔𪜙のテスト𰀀𱍊 ok",
+   "mode": "salted",
+   "salt": "0123456789abcdef0123456789abcdef",
+   "salt_id": "s_2026_12",
+   "block": {
+    "v": 1,
+    "salt_id": "s_2026_12",
+    "simhash": "7ae51da582820186",
+    "exact_hash": "ef52e08817dc7740",
+    "minhash": "OBy5s4s5XvMB2AC0YwzW25W5pT2H89B5ZavgXz53s5YfYfSLYdSidX8xc8YJ0C7Dp958hLSD6GjEsmyELc+aEyFWHxjEJ3X+ch2kcSm+dEK8ewi988OVle3DsEYEF6yfFgG6GQflUWD4s46mufP/8Ymx9qINq//FOegt5u8zm7U=",
+    "band_keys": [
+     "-3650272105710173656",
+     "270532000997713099",
+     "3926172598206925335",
+     "6707695287600314903",
+     "-7250667413417201912",
+     "-2322007971165981771",
+     "4516186484861492709",
+     "-435125470317142667",
+     "2890695945285368242",
+     "3152573799855928027",
+     "772252633267349497",
+     "-6568093147337179896",
+     "1732028078286865573",
+     "-1826964479983877694",
+     "-2166446406268159329",
+     "4051072191845391346"
+    ],
+    "conversation_key": "c_ef52e08817dc7740"
+   },
+   "intermediate": {
+    "token_count": 3,
+    "normalized_tokens": [
+     "hi",
+     "𪜀𪜅𪜊𪜏𪜔𪜙のテスト𰀀𱍊",
+     "ok"
+    ],
+    "normalized_tokens_truncated": false,
+    "exact_input": "hi 𪜀𪜅𪜊𪜏𪜔𪜙のテスト𰀀𱍊 ok",
+    "exact_input_truncated": false,
+    "shingle_count": 12,
     "seed": "642a94958e71e6c5"
    }
   },

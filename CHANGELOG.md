@@ -12,7 +12,8 @@ the project follows [Semantic Versioning](https://semver.org/) — with the usua
 
 - The vendored fingerprint test vectors now include the normative
   implementation's Chinese, Japanese and Korean cases and its two final-sigma
-  cases. No code changes: 0.3.0 already reproduces all of them.
+  cases, plus three public cases with supplementary-plane CJK characters. No
+  code changes: 0.3.0 already reproduces all of them.
 
 ## [0.3.0]
 
