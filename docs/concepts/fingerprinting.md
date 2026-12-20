@@ -140,9 +140,6 @@ TypeScript — they are the contract, and a fingerprint that disagrees across
 languages is a fingerprint that matches nothing. Compare your output with the
 published vectors and investigate any mismatch.
 
-**One difference is temporary.** The Go implementation does not yet have the
-character-based fallback for Chinese, Japanese and Korean described above, so
-text under 8 words that this SDK now fingerprints is `too_short` there. The
-golden vectors cover only the path both share. The fallback is pinned by this
-SDK's own tests until the normative implementation adopts the same rule and the
-vectors are re-synced.
+The normative implementation applies the same character-based fallback for
+Chinese, Japanese and Korean described above, and the golden vectors cover it,
+so short CJK text gets the same fingerprint in every implementation.
