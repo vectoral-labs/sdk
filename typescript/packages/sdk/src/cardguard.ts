@@ -514,6 +514,20 @@ export function guardContext(
   return { context: scrubContext(canonicalRequest("context", wireRequest(context)), path, warnings, {}), warnings };
 }
 
+/**
+ * The card-number guard for an account event's `data`: every string leaf and
+ * every key, scrubbed as a generic value. A suspected member is dropped with a
+ * warning, and the rest is sent. Returns `undefined` when `data` is not an
+ * object, so the caller omits it.
+ */
+export function guardEventData(
+  data: Record<string, unknown>,
+): { data: Record<string, unknown> | undefined; warnings: ContextWarning[] } {
+  const warnings: ContextWarning[] = [];
+  const kept = scrub(wireRequest(data), "data", warnings);
+  return { data: isRecord(kept) ? kept : undefined, warnings };
+}
+
 /** A guard warning as a sentence for `onWarning`. Never holds a value. */
 export function describeWarning(w: ContextWarning, at = ""): string {
   return w.reason === TOO_MANY_HINTS
@@ -525,7 +539,7 @@ export function describeWarning(w: ContextWarning, at = ""): string {
  * Rewrites the hint index in each server warning to the caller's own, so
  * `customer_risk_hints[1]` means the same hint in both lists.
  */
-function remapHints(warnings: ContextWarning[], h: HintIndex): ContextWarning[] {
+function remapHints<W extends { field: string }>(warnings: W[], h: HintIndex): W[] {
   const head = `${h.prefix}customer_risk_hints[`;
   return warnings.map((w) => {
     if (typeof w?.field !== "string" || !w.field.startsWith(head)) return w;
@@ -542,13 +556,13 @@ function remapHints(warnings: ContextWarning[], h: HintIndex): ContextWarning[] 
  * gave left out. `warnings` stays absent when there are none, so a response
  * from an older server is returned as is.
  */
-export function withWarnings<T extends { warnings?: ContextWarning[] }>(
+export function withWarnings<W extends { field: string; reason: string }, T extends { warnings?: W[] }>(
   res: T,
-  guard: { warnings: ContextWarning[]; hintIndex?: HintIndex },
+  guard: { warnings: W[]; hintIndex?: HintIndex },
 ): T {
   const local = guard.warnings;
   if (local.length === 0 && !guard.hintIndex) return res;
-  let server = res.warnings ?? [];
+  let server: W[] = res.warnings ?? [];
   if (guard.hintIndex && Array.isArray(server)) server = remapHints(server, guard.hintIndex);
   if (local.length === 0) return res.warnings ? { ...res, warnings: server } : res;
   const seen = new Set(local.map((w) => `${w.field}\u0000${w.reason}`));
