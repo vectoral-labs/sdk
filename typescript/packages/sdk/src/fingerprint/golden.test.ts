@@ -178,7 +178,7 @@ describe("public vectors (fingerprint-test-vectors.json)", () => {
   it("covers both modes", () => {
     const modes = new Set(publicVectors.cases.map((c) => c.mode));
     expect(modes).toEqual(new Set(["unsalted", "salted"]));
-    expect(publicVectors.cases.length).toBe(53);
+    expect(publicVectors.cases.length).toBe(93);
   });
 
   for (const c of publicVectors.cases) {
