@@ -3,7 +3,7 @@
 
 import type { Transport } from "../http.js";
 import { assertAck } from "../http.js";
-import { guardRequest, withWarnings } from "../cardguard.js";
+import { guardEventData, guardRequest, withWarnings, wireRequest, type HintIndex } from "../cardguard.js";
 import type { AccountContextBlock, ContextWriteResponse } from "./inference.js";
 
 /**
@@ -56,8 +56,157 @@ export interface IdentityEvent {
   context?: AccountContextBlock;
 }
 
+/**
+ * One event on the account event stream. Write it in camelCase; the SDK sends
+ * snake_case. A single call and each element of a batch take the same shape.
+ */
+interface AccountEventFields {
+  /** The account the event belongs to. Created if not already present. */
+  accountId: string;
+  /**
+   * Any string. The server stores `data` as sent for an event type it does not
+   * name, and ignores it for the existing types that do not read it (`signup`,
+   * `login`, `dashboard`, and the others).
+   */
+  eventType: string;
+  /** Idempotency key. Required when `data` is set; a repeat is answered `duplicate`. */
+  eventId?: string;
+  /**
+   * When the event happened. Absent means receipt time. Accepted from 7 days
+   * ago to 5 minutes ahead, measured at receipt.
+   */
+  occurredAt?: Date | string;
+  /** The user's real browser IP at that moment. */
+  ip?: string;
+  userAgent?: string;
+  /** Account context, merged exactly like `identity.record()`'s `context`. */
+  context?: AccountContextBlock;
+}
+
+/** An account event. Its typed payload, `data`, comes with a required `eventId`. */
+export type AccountEvent =
+  | (AccountEventFields & { data?: undefined })
+  | (AccountEventFields & { eventId: string; data: Record<string, unknown> });
+
+/**
+ * A warning on an accepted event: a field the SDK's card-number guard dropped
+ * before sending, or one the server ignored or truncated.
+ */
+export interface AccountEventWarning {
+  field: string;
+  reason: string;
+}
+
+/** The answer to a single account event. */
+export interface AccountEventResponse {
+  ok: true;
+  /** `true` when an event with the same `eventId` was already stored. */
+  duplicate?: boolean;
+  warnings?: AccountEventWarning[];
+}
+
+/** One entry of a batch answer. `index` is the event's position in the batch. */
+export interface AccountEventResult {
+  index: number;
+  status: "accepted" | "duplicate" | "rejected";
+  /** Set on a `rejected` event: why it was refused. Its other fields are stored nothing. */
+  reason?: string;
+  /** Set with `reason`: the field the refusal is about, by path. */
+  field?: string;
+  warnings?: AccountEventWarning[];
+}
+
+/** The answer to a batch. Each event is judged on its own; the batch is 200 whenever it parsed. */
+export interface AccountEventsResponse {
+  ok: true;
+  results: AccountEventResult[];
+}
+
+/** The event as the server reads it. */
+interface WireAccountEvent {
+  account_id: string;
+  event_type: string;
+  event_id?: string | undefined;
+  /** RFC 3339. A Date arrives here already serialised. */
+  occurred_at?: string | undefined;
+  data?: Record<string, unknown> | undefined;
+  ip?: string | undefined;
+  user_agent?: string | undefined;
+  context?: AccountContextBlock | undefined;
+}
+
+interface PreparedAccountEvent {
+  body: WireAccountEvent;
+  guard: { warnings: AccountEventWarning[]; hintIndex?: HintIndex };
+}
+
+/**
+ * One event as it will be sent, scrubbed. Reads the caller's object the way
+ * JSON.stringify will, so a `toJSON` cannot swap back a value the guard
+ * dropped. The card-number guard runs on `context` and on `data`; a suspected
+ * field is dropped, and the event is still sent.
+ */
+function prepareAccountEvent(event: AccountEvent): PreparedAccountEvent {
+  const e = wireRequest(event);
+  // A Date that is not a date serialises to null: refuse it rather than
+  // silently date the event at receipt.
+  if (e.occurredAt === null) throw new TypeError("vectoral: occurredAt is not a valid date");
+  const guarded = guardRequest("identity", {
+    account_id: e.accountId,
+    event_type: e.eventType,
+    event_id: e.eventId,
+    occurred_at: e.occurredAt === undefined ? undefined : String(e.occurredAt),
+    ip: e.ip,
+    user_agent: e.userAgent,
+    context: e.context,
+  } satisfies WireAccountEvent);
+  const body: WireAccountEvent = guarded.body;
+  const warnings = [...guarded.warnings];
+  if (e.data !== undefined) {
+    const d = guardEventData(e.data);
+    body.data = d.data;
+    warnings.push(...d.warnings);
+  }
+  return { body, guard: guarded.hintIndex ? { warnings, hintIndex: guarded.hintIndex } : { warnings } };
+}
+
 export class Identity {
   constructor(private readonly transport: Transport) {}
+
+  /**
+   * Record one account event. Returns once the server has stored it, with any
+   * warnings the card-number guard or the server attached.
+   */
+  async sendAccountEvent(event: AccountEvent): Promise<AccountEventResponse> {
+    const p = prepareAccountEvent(event);
+    const res = await this.transport
+      .post<AccountEventResponse>("/v1/identity", p.body, {
+        idempotent: p.body.event_id !== undefined,
+      })
+      .then(assertAck);
+    return withWarnings(res, p.guard);
+  }
+
+  /**
+   * Record 1 to 100 account events in one call. Each event is stored in its own
+   * transaction, and a rejected one does not affect the others. Results come
+   * back in the batch's order, with `index` set on each.
+   */
+  async sendAccountEvents(events: AccountEvent[]): Promise<AccountEventsResponse> {
+    const prepared = events.map((event) => prepareAccountEvent(event));
+    const res = await this.transport
+      .post<AccountEventsResponse>("/v1/identity", { events: prepared.map((p) => p.body) }, {
+        idempotent: prepared.every((p) => p.body.event_id !== undefined),
+      })
+      .then(assertAck);
+    return {
+      ...res,
+      results: res.results.map((r) => {
+        const p = prepared[r.index];
+        return p === undefined ? r : withWarnings(r, p.guard);
+      }),
+    };
+  }
 
   /**
    * Record an authentication event.
