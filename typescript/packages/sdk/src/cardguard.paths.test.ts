@@ -102,6 +102,50 @@ describe("the card guard on every path, against the server's vectors", () => {
     }
   });
 
+  it("identity.sendAccountEvent() and sendAccountEvents() drop each one from data and context", async () => {
+    server.on("POST /v1/identity", (req) => {
+      const b = req.body as { events?: unknown[] };
+      return {
+        body: b.events
+          ? { ok: true, results: b.events.map((_, i) => ({ index: i, status: "accepted" })) }
+          : { ok: true },
+      };
+    });
+    for (const vec of flagged) {
+      const data = {
+        value: vec.input,
+        [vec.input]: 1,
+        nested: { a: [vec.input], [vec.input]: { b: 1 } },
+        list: [vec.input, "ok"],
+      };
+      const one = await v.identity.sendAccountEvent({ accountId: "u1", eventType: "custom", eventId: "e1", data });
+      expect(one.warnings?.every((w) => w.reason === "possible_card_number")).toBe(true);
+      expect(one.warnings?.length).toBeGreaterThan(0);
+      expectNotSent(vec.input, one);
+
+      const batch = await v.identity.sendAccountEvents([
+        { accountId: "u1", eventType: "custom", eventId: "e2", data },
+        { accountId: "u1", eventType: "login", eventId: "e3", context: { trust_label: vec.input } },
+      ]);
+      expectNotSent(vec.input, batch);
+    }
+  });
+
+  it("identity.sendAccountEvent() drops a flagged number from data", async () => {
+    server.on("POST /v1/identity", { body: { ok: true } });
+    // A number past 2^53 does not keep its digits, so only the vectors a JSON number can hold exactly.
+    for (const vec of flagged.filter((f) => /^[0-9]+$/.test(f.input) && String(Number(f.input)) === f.input)) {
+      const res = await v.identity.sendAccountEvent({
+        accountId: "u1",
+        eventType: "custom",
+        eventId: "e4",
+        data: { n: Number(vec.input), amount: 5 },
+      });
+      expect(res.warnings).toEqual([{ field: "data.n", reason: "possible_card_number" }]);
+      expectNotSent(vec.input, res);
+    }
+  });
+
   it("accounts.setContext() drops each one", async () => {
     server.on("POST /v1/accounts/u1/context", { body: { ok: true } });
     for (const vec of flagged) {

@@ -186,13 +186,48 @@ describe("identity.sendAccountEvents", () => {
     expect((only().body as { events: unknown[] }).events).toHaveLength(100);
   });
 
-  it("passes a non-object element through so the server answers decode for it", async () => {
+  it("refuses a non-object element before any request, so nothing unguarded is sent", async () => {
+    await expect(v.identity.sendAccountEvents([{ accountId: "a", eventType: "login" }, 42 as unknown as AccountEvent]))
+      .rejects.toThrow(TypeError);
+    await expect(v.identity.sendAccountEvents([PAN as unknown as AccountEvent])).rejects.toThrow(TypeError);
+    await expect(v.identity.sendAccountEvents([[PAN] as unknown as AccountEvent])).rejects.toThrow(TypeError);
+    expect(server.requests).toHaveLength(0);
+  });
+
+  it("refuses data that is null or an array, instead of dropping it", async () => {
+    await expect(
+      v.identity.sendAccountEvent({ accountId: "a", eventType: "custom", eventId: "e", data: null as never }),
+    ).rejects.toThrow(TypeError);
+    await expect(
+      v.identity.sendAccountEvent({ accountId: "a", eventType: "custom", eventId: "e", data: [1, 2] as never }),
+    ).rejects.toThrow(TypeError);
+    await expect(
+      v.identity.sendAccountEvents([{ accountId: "a", eventType: "custom", eventId: "e", data: [1] as never }]),
+    ).rejects.toThrow(TypeError);
+    expect(server.requests).toHaveLength(0);
+  });
+
+  it("does not attach local warnings to a rejected result", async () => {
     server.on("POST /v1/identity", {
-      body: { ok: true, results: [{ index: 0, status: "rejected", reason: "decode" }] },
+      body: { ok: true, results: [{ index: 0, status: "rejected", reason: "missing_account" }] },
     });
-    const res = await v.identity.sendAccountEvents([42 as unknown as AccountEvent]);
-    expect((only().body as { events: unknown[] }).events).toEqual([42]);
-    expect(res.results[0]).toEqual({ index: 0, status: "rejected", reason: "decode" });
+    const res = await v.identity.sendAccountEvents([
+      { accountId: "", eventType: "custom", eventId: "e", data: { note: PAN, n: 1 } },
+    ]);
+    expect(JSON.stringify(only().body)).not.toContain(PAN);
+    expect(res.results[0]).toEqual({ index: 0, status: "rejected", reason: "missing_account" });
+  });
+
+  it("guards a number in data, and reports it", async () => {
+    server.on("POST /v1/identity", { body: { ok: true } });
+    const res = await v.identity.sendAccountEvent({
+      accountId: "a",
+      eventType: "custom",
+      eventId: "e",
+      data: { n: 4242424242424242, amount: 5 },
+    });
+    expect(JSON.stringify(only().body)).not.toContain("4242424242424242");
+    expect(res.warnings).toEqual([{ field: "data.n", reason: "possible_card_number" }]);
   });
 
   it("throws a VectoralError when the server refuses the whole request", async () => {

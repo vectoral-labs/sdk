@@ -424,8 +424,11 @@ await vectoral.identity.sendAccountEvent({
 
 `data` is a JSON object of up to 4 KiB, nested at most two levels, with strings
 up to 256 bytes. Setting `data` requires `eventId`, which makes a repeat send a
-`duplicate` rather than a second event. The card-number guard drops a suspected
-string or key from `data`, reports it in `warnings`, and sends the rest.
+`duplicate` rather than a second event. `data` that is `null` or an array is
+refused with a `TypeError` before any request, as is an event that is not an
+object. The card-number guard checks every string, key and number in `data`: a
+suspected one is dropped, reported in `warnings` with its path, and the rest of
+the event is sent.
 
 ### `.sendAccountEvents(events) → Promise<AccountEventsResponse>`
 
@@ -435,7 +438,11 @@ batch's order: each entry has its `index`, its `event_id` when the event sent
 one, and a `status` (`accepted`, `duplicate` or `rejected`). A rejected entry
 has a `reason` and, for a suspected card number, the `field` path. A whole
 request the server refuses (`ambiguous_batch`, `invalid_batch_size`, `decode`,
-`account_events_disabled`) stores nothing and throws. A batch is retried on a
+`account_events_disabled`) stores nothing and throws a `VectoralError`. An
+element that is not an object, or a `data` that is not an object, is refused
+with a `TypeError` before anything is sent. The SDK's own card-guard warnings
+are attached only to `accepted` and `duplicate` results; a `rejected` result
+carries the server's `reason` and nothing else. A batch is retried on a
 transient failure only when every event has an `eventId`.
 
 ### `.linkRegistration(accountId, registrationId, extra?) → Promise<ContextWriteResponse>`

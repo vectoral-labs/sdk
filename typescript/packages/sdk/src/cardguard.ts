@@ -515,10 +515,10 @@ export function guardContext(
 }
 
 /**
- * The card-number guard for an account event's `data`: every string leaf and
- * every key, scrubbed as a generic value. A suspected member is dropped with a
- * warning, and the rest is sent. Returns `undefined` when `data` is not an
- * object, so the caller omits it.
+ * The card-number guard for an account event's `data`: every string leaf, every
+ * key and every number, scrubbed as a generic value. A suspected member is
+ * dropped with a warning, and the rest is sent. The caller has already refused
+ * a `data` that is not an object.
  */
 export function guardEventData(
   data: Record<string, unknown>,

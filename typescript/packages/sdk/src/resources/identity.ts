@@ -69,7 +69,9 @@ interface AccountEventFields {
    * `login`, `dashboard`, and the others).
    */
   eventType: string;
-  /** Idempotency key. Required when `data` is set; a repeat is answered `duplicate`. */
+  /**
+   * Idempotency key. Required when `data` is set; a repeat is answered `duplicate`.
+   */
   eventId?: string;
   /**
    * When the event happened. Absent means receipt time. Accepted from 7 days
@@ -151,17 +153,28 @@ interface PreparedAccountEvent {
   guard: { warnings: AccountEventWarning[]; hintIndex?: HintIndex };
 }
 
+const isRecord = (v: unknown): v is Record<string, unknown> =>
+  typeof v === "object" && v !== null && !Array.isArray(v);
+
 /**
  * One event as it will be sent, scrubbed. Reads the caller's object the way
  * JSON.stringify will, so a `toJSON` cannot swap back a value the guard
- * dropped. The card-number guard runs on `context` and on `data`; a suspected
- * field is dropped, and the event is still sent.
+ * dropped. The card-number guard runs on `context` and on `data` (strings,
+ * keys and numbers); a suspected field is dropped, and the event is still sent.
+ * Anything the server would refuse for its shape is refused here, before a
+ * request, so nothing reaches the wire unguarded.
  */
 function prepareAccountEvent(event: AccountEvent): PreparedAccountEvent {
   const e = wireRequest(event);
+  if (!isRecord(e)) throw new TypeError("vectoral: an account event must be an object");
   // A Date that is not a date serialises to null: refuse it rather than
   // silently date the event at receipt.
   if (e.occurredAt === null) throw new TypeError("vectoral: occurredAt is not a valid date");
+  // The server answers `invalid_data` for null or an array; say so here rather
+  // than sending the event without its payload.
+  if (e.data !== undefined && !isRecord(e.data)) {
+    throw new TypeError("vectoral: data must be a JSON object, not null or an array");
+  }
   const guarded = guardRequest("identity", {
     account_id: e.accountId,
     event_type: e.eventType,
@@ -216,13 +229,9 @@ export class Identity {
         `vectoral: sendAccountEvents takes 1 to ${MAX_ACCOUNT_EVENTS_PER_BATCH} events, got ${Array.isArray(events) ? events.length : "a non-array"}`,
       );
     }
-    // An element that is not an object goes out as it is, so the server
-    // refuses it with its own `decode` reason, as it does for any caller.
-    const prepared = events.map((event) =>
-      typeof event === "object" && event !== null && !Array.isArray(event)
-        ? prepareAccountEvent(event)
-        : { body: event as unknown as WireAccountEvent, guard: { warnings: [] } },
-    );
+    // Every element is prepared before anything is sent, so one refused element
+    // stops the whole batch and nothing unguarded goes out.
+    const prepared = events.map((event) => prepareAccountEvent(event));
     const res = await this.transport
       .post<AccountEventsResponse>("/v1/identity", { events: prepared.map((p) => p.body) }, {
         idempotent: prepared.every(
@@ -234,7 +243,10 @@ export class Identity {
       ...res,
       results: res.results.map((r) => {
         const p = prepared[r.index];
-        return p === undefined ? r : withWarnings(r, p.guard);
+        // The SDK's local warnings say what it dropped before sending. A rejected
+        // event is not stored and carries no warnings in the contract, so they are
+        // not attached to its result; the caller's own events list has them.
+        return p === undefined || r.status === "rejected" ? r : withWarnings(r, p.guard);
       }),
     };
   }
