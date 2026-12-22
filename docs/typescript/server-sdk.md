@@ -424,7 +424,9 @@ await vectoral.identity.sendAccountEvent({
 
 `data` is a JSON object of up to 4 KiB, nested at most two levels, with strings
 up to 256 bytes. Setting `data` requires `eventId`, which makes a repeat send a
-`duplicate` rather than a second event. `data` that is `null` or an array is
+`duplicate` rather than a second event. The SDK retries a transient failure only
+when `eventId` is a non-empty string; an empty one is sent as is, and the server
+reads it as absent. `data` that is `null` or an array is
 refused with a `TypeError` before any request, as is an event that is not an
 object. The card-number guard checks every string, key and number in `data`: a
 suspected one is dropped, reported in `warnings` with its path, and the rest of
@@ -473,7 +475,7 @@ element that is not an object, or a `data` that is not an object, is refused
 with a `TypeError` before anything is sent. The SDK's own card-guard warnings
 are attached only to `accepted` and `duplicate` results; a `rejected` result
 carries the server's `reason` and nothing else. A batch is retried on a
-transient failure only when every event has an `eventId`.
+transient failure only when every event has a non-empty `eventId`.
 
 ### `.linkRegistration(accountId, registrationId, extra?) → Promise<ContextWriteResponse>`
 

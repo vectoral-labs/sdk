@@ -331,6 +331,57 @@ describe("identity.sendAccountEvents", () => {
   });
 });
 
+describe("retry needs a non-empty eventId", () => {
+  const retrying = () => new Vectoral({ apiKey: "vg_live_test", baseUrl: server.url, retries: 1 });
+  const bad: [string, unknown][] = [["empty", ""], ["null", null]];
+
+  it.each(bad)("sendAccountEvent does not retry with an %s eventId", async (_n, eventId) => {
+    server.on("POST /v1/identity", { status: 503, body: { error: "busy" } });
+    await expect(
+      retrying().identity.sendAccountEvent({ accountId: "a", eventType: "login", eventId } as unknown as AccountEvent),
+    ).rejects.toBeInstanceOf(VectoralError);
+    expect(server.requests).toHaveLength(1);
+  });
+
+  it("sendAccountEvent does not retry an empty eventId that carries data", async () => {
+    server.on("POST /v1/identity", { status: 503, body: { error: "busy" } });
+    await expect(
+      retrying().identity.sendAccountEvent({ accountId: "a", eventType: "custom", eventId: "", data: { x: 1 } }),
+    ).rejects.toBeInstanceOf(VectoralError);
+    expect(server.requests).toHaveLength(1);
+  });
+
+  it("sendAccountEvent retries with a valid eventId", async () => {
+    server.on("POST /v1/identity", { status: 503, body: { error: "busy" } });
+    await expect(
+      retrying().identity.sendAccountEvent({ accountId: "a", eventType: "login", eventId: "e1" }),
+    ).rejects.toBeInstanceOf(VectoralError);
+    expect(server.requests).toHaveLength(2);
+  });
+
+  it.each(bad)("sendAccountEvents does not retry a batch with one %s eventId", async (_n, eventId) => {
+    server.on("POST /v1/identity", { status: 503, body: { error: "busy" } });
+    await expect(
+      retrying().identity.sendAccountEvents([
+        { accountId: "a", eventType: "login", eventId: "e1" },
+        { accountId: "a", eventType: "login", eventId } as unknown as AccountEvent,
+      ]),
+    ).rejects.toBeInstanceOf(VectoralError);
+    expect(server.requests).toHaveLength(1);
+  });
+
+  it("sendAccountEvents retries when every eventId is non-empty", async () => {
+    server.on("POST /v1/identity", { status: 503, body: { error: "busy" } });
+    await expect(
+      retrying().identity.sendAccountEvents([
+        { accountId: "a", eventType: "login", eventId: "e1" },
+        { accountId: "a", eventType: "login", eventId: "e2" },
+      ]),
+    ).rejects.toBeInstanceOf(VectoralError);
+    expect(server.requests).toHaveLength(2);
+  });
+});
+
 describe("subsidy and promo on account events", () => {
   const subsidy = {
     kind: "credit" as const,

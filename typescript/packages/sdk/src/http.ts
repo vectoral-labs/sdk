@@ -38,6 +38,9 @@ export function assertAck<T>(body: T): T {
   return body;
 }
 
+/** Whether an event's `event_id` is a usable idempotency key: a non-empty string. */
+export const hasEventId = (id: unknown): boolean => typeof id === "string" && id !== "";
+
 export interface PostOptions {
   /**
    * Whether a retry is safe. Every Vectoral write endpoint mints a new row per

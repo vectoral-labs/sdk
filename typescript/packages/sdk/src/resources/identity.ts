@@ -2,7 +2,7 @@
 // place a registration gets linked to the account it became.
 
 import type { Transport } from "../http.js";
-import { assertAck } from "../http.js";
+import { assertAck, hasEventId } from "../http.js";
 import { VectoralError } from "../errors.js";
 import { guardEventData, guardRequest, withWarnings, wireRequest, type HintIndex } from "../cardguard.js";
 import type { AccountContextBlock, ContextWriteResponse } from "./inference.js";
@@ -304,7 +304,7 @@ export class Identity {
     const p = prepareAccountEvent(event);
     const res = await this.transport
       .post<AccountEventResponse>("/v1/identity", p.body, {
-        idempotent: p.body.event_id !== undefined,
+        idempotent: hasEventId(p.body.event_id),
       })
       .then(assertAck);
     return withWarnings(res, p.guard);
@@ -331,7 +331,7 @@ export class Identity {
     const res = await this.transport
       .post<AccountEventsResponse>("/v1/identity", { events: prepared.map((p) => p.body) }, {
         idempotent: prepared.every(
-          (p) => typeof p.body === "object" && p.body !== null && p.body.event_id !== undefined,
+          (p) => hasEventId(p.body.event_id),
         ),
       })
       .then(assertAck)
@@ -361,7 +361,7 @@ export class Identity {
     const guarded = guardRequest("identity", event);
     const res = await this.transport
       .post<ContextWriteResponse>("/v1/identity", guarded.body, {
-        idempotent: event.event_id !== undefined,
+        idempotent: hasEventId(event.event_id),
       })
       .then(assertAck);
     return withWarnings(res, guarded);
