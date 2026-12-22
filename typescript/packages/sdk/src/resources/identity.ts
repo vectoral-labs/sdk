@@ -107,16 +107,27 @@ export interface AccountEventResponse {
 
 /** One entry of a batch answer. `index` is the event's position in the batch. */
 export interface AccountEventResult {
+  /** The event's position in the batch. Always present. */
   index: number;
+  /** The event's `eventId`, when it sent one. */
+  event_id?: string;
   status: "accepted" | "duplicate" | "rejected";
-  /** Set on a `rejected` event: why it was refused. Its other fields are stored nothing. */
+  /**
+   * Set only on a `rejected` event: the refusal's code, such as
+   * `possible_card_number`, `missing_account` or `store_error`. Nothing of a
+   * rejected event is stored.
+   */
   reason?: string;
-  /** Set with `reason`: the field the refusal is about, by path. */
+  /** Set only with `reason: "possible_card_number"`: the path of the field, never its value. */
   field?: string;
+  /** On an accepted or duplicate event, as in the single-event answer. */
   warnings?: AccountEventWarning[];
 }
 
-/** The answer to a batch. Each event is judged on its own; the batch is 200 whenever it parsed. */
+/**
+ * The answer to a batch. Each event is judged on its own, and the answer is 200
+ * whenever the body parsed, even if every event was rejected.
+ */
 export interface AccountEventsResponse {
   ok: true;
   results: AccountEventResult[];
@@ -170,6 +181,9 @@ function prepareAccountEvent(event: AccountEvent): PreparedAccountEvent {
   return { body, guard: guarded.hintIndex ? { warnings, hintIndex: guarded.hintIndex } : { warnings } };
 }
 
+/** The most events one `sendAccountEvents` call carries. */
+const MAX_ACCOUNT_EVENTS_PER_BATCH = 100;
+
 export class Identity {
   constructor(private readonly transport: Transport) {}
 
@@ -191,12 +205,29 @@ export class Identity {
    * Record 1 to 100 account events in one call. Each event is stored in its own
    * transaction, and a rejected one does not affect the others. Results come
    * back in the batch's order, with `index` set on each.
+   *
+   * Refuses 0 or more than 100 events without a request. A whole request the
+   * server refuses (`ambiguous_batch`, `invalid_batch_size`, `decode`,
+   * `account_events_disabled`) stores nothing and throws a `VectoralError`.
    */
   async sendAccountEvents(events: AccountEvent[]): Promise<AccountEventsResponse> {
-    const prepared = events.map((event) => prepareAccountEvent(event));
+    if (!Array.isArray(events) || events.length < 1 || events.length > MAX_ACCOUNT_EVENTS_PER_BATCH) {
+      throw new RangeError(
+        `vectoral: sendAccountEvents takes 1 to ${MAX_ACCOUNT_EVENTS_PER_BATCH} events, got ${Array.isArray(events) ? events.length : "a non-array"}`,
+      );
+    }
+    // An element that is not an object goes out as it is, so the server
+    // refuses it with its own `decode` reason, as it does for any caller.
+    const prepared = events.map((event) =>
+      typeof event === "object" && event !== null && !Array.isArray(event)
+        ? prepareAccountEvent(event)
+        : { body: event as unknown as WireAccountEvent, guard: { warnings: [] } },
+    );
     const res = await this.transport
       .post<AccountEventsResponse>("/v1/identity", { events: prepared.map((p) => p.body) }, {
-        idempotent: prepared.every((p) => p.body.event_id !== undefined),
+        idempotent: prepared.every(
+          (p) => typeof p.body === "object" && p.body !== null && p.body.event_id !== undefined,
+        ),
       })
       .then(assertAck);
     return {

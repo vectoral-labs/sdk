@@ -429,11 +429,14 @@ string or key from `data`, reports it in `warnings`, and sends the rest.
 
 ### `.sendAccountEvents(events) → Promise<AccountEventsResponse>`
 
-The same events, 1 to 100 per call. Each one is stored or refused on its own;
-`results` comes back in the batch's order, each with its `index`, `status`
-(`accepted`, `duplicate` or `rejected`) and, when refused, its `reason` and
-`field`. A batch is retried on a transient failure only when every event has an
-`eventId`.
+The same events, 1 to 100 per call; 0 or more than 100 is refused without a
+request. Each one is stored or refused on its own. `results` comes back in the
+batch's order: each entry has its `index`, its `event_id` when the event sent
+one, and a `status` (`accepted`, `duplicate` or `rejected`). A rejected entry
+has a `reason` and, for a suspected card number, the `field` path. A whole
+request the server refuses (`ambiguous_batch`, `invalid_batch_size`, `decode`,
+`account_events_disabled`) stores nothing and throws. A batch is retried on a
+transient failure only when every event has an `eventId`.
 
 ### `.linkRegistration(accountId, registrationId, extra?) → Promise<ContextWriteResponse>`
 

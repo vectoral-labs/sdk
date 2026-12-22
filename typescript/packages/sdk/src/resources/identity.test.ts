@@ -176,14 +176,43 @@ describe("identity.sendAccountEvent", () => {
 });
 
 describe("identity.sendAccountEvents", () => {
+  it("refuses 0 and 101 events without a request, and sends 100", async () => {
+    await expect(v.identity.sendAccountEvents([])).rejects.toThrow(RangeError);
+    const many = (n: number) => Array.from({ length: n }, (_, i) => ({ accountId: "a", eventType: "login", eventId: `e${i}` }));
+    await expect(v.identity.sendAccountEvents(many(101))).rejects.toThrow(RangeError);
+    expect(server.requests).toHaveLength(0);
+    server.on("POST /v1/identity", { body: { ok: true, results: [] } });
+    await v.identity.sendAccountEvents(many(100));
+    expect((only().body as { events: unknown[] }).events).toHaveLength(100);
+  });
+
+  it("passes a non-object element through so the server answers decode for it", async () => {
+    server.on("POST /v1/identity", {
+      body: { ok: true, results: [{ index: 0, status: "rejected", reason: "decode" }] },
+    });
+    const res = await v.identity.sendAccountEvents([42 as unknown as AccountEvent]);
+    expect((only().body as { events: unknown[] }).events).toEqual([42]);
+    expect(res.results[0]).toEqual({ index: 0, status: "rejected", reason: "decode" });
+  });
+
+  it("throws a VectoralError when the server refuses the whole request", async () => {
+    server.on("POST /v1/identity", {
+      status: 400,
+      body: { error: "ambiguous_batch" },
+    });
+    await expect(
+      v.identity.sendAccountEvents([{ accountId: "a", eventType: "login" }]),
+    ).rejects.toMatchObject({ status: 400 });
+  });
+
   it("posts { events } in snake_case and returns results in order, with index", async () => {
     server.on("POST /v1/identity", {
       body: {
         ok: true,
         results: [
           { index: 0, status: "accepted", warnings: [] },
-          { index: 1, status: "duplicate" },
-          { index: 2, status: "rejected", reason: "event_id_required", field: "event_id" },
+          { index: 1, event_id: "e1", status: "duplicate" },
+          { index: 2, status: "rejected", reason: "possible_card_number", field: "context.plan_type" },
         ],
       },
     });
@@ -204,7 +233,8 @@ describe("identity.sendAccountEvents", () => {
       [1, "duplicate"],
       [2, "rejected"],
     ]);
-    expect(res.results[2]).toMatchObject({ reason: "event_id_required", field: "event_id" });
+    expect(res.results[1]).toMatchObject({ event_id: "e1" });
+    expect(res.results[2]).toMatchObject({ reason: "possible_card_number", field: "context.plan_type" });
   });
 
   it("keeps a rejected batch entry's neighbours and adds the local warning to its own index", async () => {
