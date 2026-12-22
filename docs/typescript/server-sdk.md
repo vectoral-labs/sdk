@@ -406,6 +406,77 @@ is dated when the server receives the call: a card's link time is when this call
 arrives, which is what card-velocity detection uses. The card-number guard and
 `warnings` work as on `inference.score()`, with paths rooted at `context`.
 
+### `.sendAccountEvent(event) → Promise<AccountEventResponse>`
+
+Records one typed account event. `eventType` is any string. `occurredAt` is
+when the event happened (a `Date` or an RFC 3339 string); absent, the server
+dates it at receipt. Events may be up to 7 days old and 5 minutes ahead.
+
+```ts
+await vectoral.identity.sendAccountEvent({
+  accountId: "user_abc123",
+  eventType: "quota_exceeded",
+  eventId: "quota-exceeded-7781",
+  occurredAt: new Date("2026-12-20T10:00:00Z"),
+  data: { quota: "monthly_calls", limit: 500 },
+});
+```
+
+`data` is a JSON object of up to 4 KiB, nested at most two levels, with strings
+up to 256 bytes. Setting `data` requires `eventId`, which makes a repeat send a
+`duplicate` rather than a second event. The SDK retries a transient failure only
+when `eventId` is a non-empty string; an empty one is sent as is, and the server
+reads it as absent. `data` that is `null` or an array is
+refused with a `TypeError` before any request, as is an event that is not an
+object. The card-number guard checks every string, key and number in `data`: a
+suspected one is dropped, reported in `warnings` with its path, and the rest of
+the event is sent.
+
+`subsidy` and `promo` are the typed objects of two event types. A
+`subsidy_granted` event carries the grant in `subsidy`: `kind` (`credit`,
+`free_tier`, `trial`, `referral` or `promo`), `offer_id` and `subsidy_id` are
+required; `granted_at`, `expires_at`, `value_usd` and `referrer_account_id` are
+optional. The server refuses the event without it (`missing_subsidy`), and a
+`data` on that type is dropped, so send the grant as `subsidy`. A
+`promo_credit_denied` event may carry `promo` with `model` and `offer_id`, both
+optional. On any other event type either is ignored, with a warning.
+
+```ts
+await vectoral.identity.sendAccountEvent({
+  accountId: "user_abc123",
+  eventType: "subsidy_granted",
+  eventId: "grant-8812",
+  subsidy: { kind: "credit", offer_id: "welcome_v1", subsidy_id: "grant_8812", value_usd: 5 },
+});
+
+await vectoral.identity.sendAccountEvent({
+  accountId: "user_abc123",
+  eventType: "promo_credit_denied",
+  eventId: "promo-denied-8812",
+  promo: { model: "vendor/model-x", offer_id: "launch_promo" },
+});
+```
+
+The card-number guard checks every string, key and number in `subsidy` and
+`promo` as it does in `data`, with warning paths rooted at `subsidy` or
+`promo`. A `subsidy` or `promo` that is not an object is refused with a
+`TypeError` before any request (a `null` `promo` is sent as absent).
+
+### `.sendAccountEvents(events) → Promise<AccountEventsResponse>`
+
+The same events, 1 to 100 per call; 0 or more than 100 is refused without a
+request. Events of different types, with their own `subsidy`, `promo` or `data`, can share a batch. Each one is stored or refused on its own. `results` comes back in the
+batch's order: each entry has its `index`, its `event_id` when the event sent
+one, and a `status` (`accepted`, `duplicate` or `rejected`). A rejected entry
+has a `reason` and, for a suspected card number, the `field` path. A whole
+request the server refuses (`ambiguous_batch`, `invalid_batch_size`, `decode`,
+`account_events_disabled`) stores nothing and throws a `VectoralError`. An
+element that is not an object, or a `data` that is not an object, is refused
+with a `TypeError` before anything is sent. The SDK's own card-guard warnings
+are attached only to `accepted` and `duplicate` results; a `rejected` result
+carries the server's `reason` and nothing else. A batch is retried on a
+transient failure only when every event has a non-empty `eventId`.
+
 ### `.linkRegistration(accountId, registrationId, extra?) → Promise<ContextWriteResponse>`
 
 Shorthand for the `signup` event that connects a registration to the account it

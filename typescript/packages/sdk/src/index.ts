@@ -5,6 +5,7 @@
 //   vectoral.inference.postCall()   report what the call actually cost
 //   vectoral.ads.sendTurns()        per-turn ad counts, up to 500 per call
 //   vectoral.identity.record()      signup/login events, and registration links
+//   vectoral.identity.sendAccountEvent(s)  typed account events, one or a batch
 //   vectoral.labels.submit()        ground truth, and settling account flags
 //   vectoral.registrations.get()    read a stored signup verdict back
 //   vectoral.registrations.reportStepUp()  report a step-up result
@@ -81,7 +82,17 @@ export { Ads, AdTurnValidationError, MAX_AD_TURNS_PER_BATCH, MAX_AD_TURN_ELIGIBL
 export type { AdTurn, AdTurnsResponse, SendTurnsOptions } from "./resources/ads.js";
 
 export { Identity } from "./resources/identity.js";
-export type { IdentityEvent, IdentityEventType } from "./resources/identity.js";
+export type {
+  IdentityEvent,
+  IdentityEventType,
+  AccountEvent,
+  Subsidy,
+  PromoCreditDenial,
+  AccountEventWarning,
+  AccountEventResponse,
+  AccountEventResult,
+  AccountEventsResponse,
+} from "./resources/identity.js";
 
 export { Labels } from "./resources/labels.js";
 export type {
