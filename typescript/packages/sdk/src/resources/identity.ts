@@ -3,6 +3,7 @@
 
 import type { Transport } from "../http.js";
 import { assertAck } from "../http.js";
+import { VectoralError } from "../errors.js";
 import { guardEventData, guardRequest, withWarnings, wireRequest, type HintIndex } from "../cardguard.js";
 import type { AccountContextBlock, ContextWriteResponse } from "./inference.js";
 
@@ -194,6 +195,48 @@ function prepareAccountEvent(event: AccountEvent): PreparedAccountEvent {
   return { body, guard: guarded.hintIndex ? { warnings, hintIndex: guarded.hintIndex } : { warnings } };
 }
 
+const invalidBatch = (body: unknown, why: string): VectoralError =>
+  new VectoralError(`vectoral: malformed batch answer (${why})`, {
+    code: "invalid_response",
+    status: 200,
+    responseBody: JSON.stringify(body),
+  });
+
+const isOptionalString = (v: unknown): boolean => v === undefined || typeof v === "string";
+
+/**
+ * A batch answer must carry exactly one well-formed result per event sent, at
+ * its own index. Anything else is a gateway or version-skew artefact, and
+ * resolving it would report delivery for events the server never judged.
+ */
+function assertBatchResults(body: AccountEventsResponse, expected: number): AccountEventsResponse {
+  const results: unknown = (body as { results?: unknown }).results;
+  if (!Array.isArray(results)) throw invalidBatch(body, "`results` is not an array");
+  if (results.length !== expected) {
+    throw invalidBatch(body, `expected ${expected} results, got ${results.length}`);
+  }
+  results.forEach((r: unknown, i) => {
+    if (!isRecord(r)) throw invalidBatch(body, `result ${i} is not an object`);
+    if (r.index !== i) throw invalidBatch(body, `result ${i} has index ${String(r.index)}`);
+    if (r.status !== "accepted" && r.status !== "duplicate" && r.status !== "rejected") {
+      throw invalidBatch(body, `result ${i} has an unknown status`);
+    }
+    if (!isOptionalString(r.event_id) || !isOptionalString(r.reason) || !isOptionalString(r.field)) {
+      throw invalidBatch(body, `result ${i} has a malformed field`);
+    }
+    if (
+      r.warnings !== undefined &&
+      !(
+        Array.isArray(r.warnings) &&
+        r.warnings.every((w: unknown) => isRecord(w) && typeof w.field === "string" && typeof w.reason === "string")
+      )
+    ) {
+      throw invalidBatch(body, `result ${i} has malformed warnings`);
+    }
+  });
+  return body;
+}
+
 /** The most events one `sendAccountEvents` call carries. */
 const MAX_ACCOUNT_EVENTS_PER_BATCH = 100;
 
@@ -238,7 +281,8 @@ export class Identity {
           (p) => typeof p.body === "object" && p.body !== null && p.body.event_id !== undefined,
         ),
       })
-      .then(assertAck);
+      .then(assertAck)
+      .then((body) => assertBatchResults(body, prepared.length));
     return {
       ...res,
       results: res.results.map((r) => {

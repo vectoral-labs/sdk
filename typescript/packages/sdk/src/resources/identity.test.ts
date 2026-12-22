@@ -181,9 +181,11 @@ describe("identity.sendAccountEvents", () => {
     const many = (n: number) => Array.from({ length: n }, (_, i) => ({ accountId: "a", eventType: "login", eventId: `e${i}` }));
     await expect(v.identity.sendAccountEvents(many(101))).rejects.toThrow(RangeError);
     expect(server.requests).toHaveLength(0);
-    server.on("POST /v1/identity", { body: { ok: true, results: [] } });
-    await v.identity.sendAccountEvents(many(100));
+    const results = Array.from({ length: 100 }, (_, index) => ({ index, status: "accepted" }));
+    server.on("POST /v1/identity", { body: { ok: true, results } });
+    const res = await v.identity.sendAccountEvents(many(100));
     expect((only().body as { events: unknown[] }).events).toHaveLength(100);
+    expect(res.results).toHaveLength(100);
   });
 
   it("refuses a non-object element before any request, so nothing unguarded is sent", async () => {
@@ -292,6 +294,28 @@ describe("identity.sendAccountEvents", () => {
       { field: "data.note", reason: "possible_card_number" },
       { field: "data", reason: "data_too_large" },
     ]);
+  });
+
+  it.each([
+    ["empty results", { ok: true, results: [] }],
+    ["missing results", { ok: true }],
+    ["results not an array", { ok: true, results: {} }],
+    ["too few results", { ok: true, results: [{ index: 0, status: "accepted" }] }],
+    ["too many results", { ok: true, results: [0, 1, 2].map((index) => ({ index, status: "accepted" })) }],
+    ["out-of-order index", { ok: true, results: [{ index: 1, status: "accepted" }, { index: 0, status: "accepted" }] }],
+    ["duplicate index", { ok: true, results: [{ index: 0, status: "accepted" }, { index: 0, status: "accepted" }] }],
+    ["bad status", { ok: true, results: [{ index: 0, status: "accepted" }, { index: 1, status: "maybe" }] }],
+    ["non-object entry", { ok: true, results: [{ index: 0, status: "accepted" }, null] }],
+    ["non-string reason", { ok: true, results: [{ index: 0, status: "accepted" }, { index: 1, status: "rejected", reason: 5 }] }],
+    ["bad warnings", { ok: true, results: [{ index: 0, status: "accepted" }, { index: 1, status: "accepted", warnings: [{ field: "x" }] }] }],
+  ])("throws invalid_response on a malformed batch answer: %s", async (_name, body) => {
+    server.on("POST /v1/identity", { body });
+    await expect(
+      v.identity.sendAccountEvents([
+        { accountId: "a", eventType: "login", eventId: "e1" },
+        { accountId: "a", eventType: "login", eventId: "e2" },
+      ]),
+    ).rejects.toMatchObject({ name: "VectoralError", code: "invalid_response" });
   });
 
   it("is retried only when every event carries an eventId", async () => {
