@@ -330,3 +330,125 @@ describe("identity.sendAccountEvents", () => {
     expect(server.requests).toHaveLength(1);
   });
 });
+
+describe("subsidy and promo on account events", () => {
+  const subsidy = {
+    kind: "credit" as const,
+    offer_id: "welcome_v1",
+    subsidy_id: "sub-1",
+    value_usd: 5,
+    granted_at: "2026-12-20T10:00:00Z",
+  };
+
+  it("sends a subsidy_granted event's subsidy as given", async () => {
+    server.on("POST /v1/identity", { body: { ok: true } });
+    const res = await v.identity.sendAccountEvent({
+      accountId: "acct_1",
+      eventType: "subsidy_granted",
+      eventId: "evt-sub-1",
+      subsidy,
+    });
+    expect(only().body).toEqual({
+      account_id: "acct_1",
+      event_type: "subsidy_granted",
+      event_id: "evt-sub-1",
+      subsidy,
+    });
+    expect(res).toEqual({ ok: true });
+  });
+
+  it("sends a promo_credit_denied event's promo as given", async () => {
+    server.on("POST /v1/identity", { body: { ok: true } });
+    await v.identity.sendAccountEvent({
+      accountId: "acct_1",
+      eventType: "promo_credit_denied",
+      eventId: "evt-promo-1",
+      promo: { model: "vendor/model-x", offer_id: "launch_promo" },
+    });
+    expect((only().body as { promo: unknown }).promo).toEqual({ model: "vendor/model-x", offer_id: "launch_promo" });
+  });
+
+  it("drops a card number from subsidy and promo, sends the rest, and reports paths only", async () => {
+    server.on("POST /v1/identity", { body: { ok: true } });
+    const res = await v.identity.sendAccountEvent({
+      accountId: "acct_1",
+      eventType: "subsidy_granted",
+      eventId: "evt-sub-2",
+      subsidy: { ...subsidy, offer_id: PAN },
+      promo: { model: PAN },
+    });
+    const body = only().body as { subsidy: Record<string, unknown> };
+    expect(JSON.stringify(body)).not.toContain(PAN);
+    expect(body.subsidy).not.toHaveProperty("offer_id");
+    expect(body.subsidy.subsidy_id).toBe("sub-1");
+    expect(res.warnings).toEqual([
+      { field: "subsidy.offer_id", reason: "possible_card_number" },
+      { field: "promo.model", reason: "possible_card_number" },
+    ]);
+    expect(JSON.stringify(res)).not.toContain(PAN);
+  });
+
+  it("drops a card-shaped key and a card-shaped number in subsidy", async () => {
+    server.on("POST /v1/identity", { body: { ok: true } });
+    const res = await v.identity.sendAccountEvent({
+      accountId: "acct_1",
+      eventType: "subsidy_granted",
+      subsidy: { ...subsidy, [PAN]: 1, value_usd: Number(PAN) } as never,
+    });
+    expect(JSON.stringify(only().body)).not.toContain(PAN);
+    expect(res.warnings?.map((w) => w.field)).toEqual(expect.arrayContaining(["subsidy.value_usd"]));
+    expect(res.warnings?.every((w) => w.reason === "possible_card_number")).toBe(true);
+  });
+
+  it("refuses a subsidy or promo that is not an object, before any request", async () => {
+    await expect(
+      v.identity.sendAccountEvent({ accountId: "a", eventType: "subsidy_granted", subsidy: [] as never }),
+    ).rejects.toThrow(TypeError);
+    await expect(
+      v.identity.sendAccountEvent({ accountId: "a", eventType: "promo_credit_denied", promo: "x" as never }),
+    ).rejects.toThrow(TypeError);
+    expect(server.requests).toHaveLength(0);
+  });
+
+  it("treats a null promo as absent", async () => {
+    server.on("POST /v1/identity", { body: { ok: true } });
+    await v.identity.sendAccountEvent({ accountId: "a", eventType: "promo_credit_denied", promo: null as never });
+    expect(only().body).not.toHaveProperty("promo");
+  });
+
+  it("carries grants and denials in a mixed batch, each on its own event", async () => {
+    server.on("POST /v1/identity", {
+      body: {
+        ok: true,
+        results: [0, 1, 2, 3].map((index) => ({ index, status: "accepted" })),
+      },
+    });
+    const res = await v.identity.sendAccountEvents([
+      { accountId: "acct_1", eventType: "subsidy_granted", eventId: "m-1", subsidy },
+      { accountId: "acct_2", eventType: "promo_credit_denied", eventId: "m-2", promo: { model: "vendor/model-x" } },
+      { accountId: "acct_3", eventType: "sanctions_match", eventId: "m-3", data: { list: "x" } },
+      { accountId: "acct_4", eventType: "subsidy_granted", subsidy: { ...subsidy, subsidy_id: PAN } },
+    ]);
+    const events = (only().body as { events: Record<string, any>[] }).events;
+    expect(events[0]!.subsidy).toEqual(subsidy);
+    expect(events[0]).not.toHaveProperty("promo");
+    expect(events[1]!.promo).toEqual({ model: "vendor/model-x" });
+    expect(events[1]).not.toHaveProperty("subsidy");
+    expect(events[2]!.data).toEqual({ list: "x" });
+    expect(events[2]).not.toHaveProperty("subsidy");
+    expect(events[3]!.subsidy).not.toHaveProperty("subsidy_id");
+    expect(JSON.stringify(events)).not.toContain(PAN);
+    expect(res.results[3]!.warnings?.map((w) => w.field)).toEqual(["subsidy.subsidy_id"]);
+    expect(res.results[0]!.warnings).toBeUndefined();
+  });
+
+  it("refuses the whole batch, sending nothing, when one element's subsidy is malformed", async () => {
+    await expect(
+      v.identity.sendAccountEvents([
+        { accountId: "a", eventType: "subsidy_granted", subsidy },
+        { accountId: "a", eventType: "subsidy_granted", subsidy: null as never },
+      ]),
+    ).rejects.toThrow(TypeError);
+    expect(server.requests).toHaveLength(0);
+  });
+});

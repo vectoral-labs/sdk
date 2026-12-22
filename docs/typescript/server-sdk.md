@@ -430,10 +430,40 @@ object. The card-number guard checks every string, key and number in `data`: a
 suspected one is dropped, reported in `warnings` with its path, and the rest of
 the event is sent.
 
+`subsidy` and `promo` are the typed objects of two event types. A
+`subsidy_granted` event carries the grant in `subsidy`: `kind` (`credit`,
+`free_tier`, `trial`, `referral` or `promo`), `offer_id` and `subsidy_id` are
+required; `granted_at`, `expires_at`, `value_usd` and `referrer_account_id` are
+optional. The server refuses the event without it (`missing_subsidy`), and a
+`data` on that type is dropped, so send the grant as `subsidy`. A
+`promo_credit_denied` event may carry `promo` with `model` and `offer_id`, both
+optional. On any other event type either is ignored, with a warning.
+
+```ts
+await vectoral.identity.sendAccountEvent({
+  accountId: "user_abc123",
+  eventType: "subsidy_granted",
+  eventId: "grant-8812",
+  subsidy: { kind: "credit", offer_id: "welcome_v1", subsidy_id: "grant_8812", value_usd: 5 },
+});
+
+await vectoral.identity.sendAccountEvent({
+  accountId: "user_abc123",
+  eventType: "promo_credit_denied",
+  eventId: "promo-denied-8812",
+  promo: { model: "vendor/model-x", offer_id: "launch_promo" },
+});
+```
+
+The card-number guard checks every string, key and number in `subsidy` and
+`promo` as it does in `data`, with warning paths rooted at `subsidy` or
+`promo`. A `subsidy` or `promo` that is not an object is refused with a
+`TypeError` before any request (a `null` `promo` is sent as absent).
+
 ### `.sendAccountEvents(events) → Promise<AccountEventsResponse>`
 
 The same events, 1 to 100 per call; 0 or more than 100 is refused without a
-request. Each one is stored or refused on its own. `results` comes back in the
+request. Events of different types, with their own `subsidy`, `promo` or `data`, can share a batch. Each one is stored or refused on its own. `results` comes back in the
 batch's order: each entry has its `index`, its `event_id` when the event sent
 one, and a `status` (`accepted`, `duplicate` or `rejected`). A rejected entry
 has a `reason` and, for a suspected card number, the `field` path. A whole

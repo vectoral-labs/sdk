@@ -522,9 +522,10 @@ export function guardContext(
  */
 export function guardEventData(
   data: Record<string, unknown>,
+  root = "data",
 ): { data: Record<string, unknown> | undefined; warnings: ContextWarning[] } {
   const warnings: ContextWarning[] = [];
-  const kept = scrub(wireRequest(data), "data", warnings);
+  const kept = scrub(wireRequest(data), root, warnings);
   return { data: isRecord(kept) ? kept : undefined, warnings };
 }
 

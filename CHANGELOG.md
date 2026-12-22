@@ -14,13 +14,14 @@ the project follows [Semantic Versioning](https://semver.org/) — with the usua
   `identity.sendAccountEvents(events)` record typed account events. An event
   takes `accountId`, `eventType`, `eventId`, `occurredAt` (a `Date` or an RFC
   3339 string), `data` (a JSON object, which requires `eventId`), `ip`,
-  `userAgent` and `context`; the SDK sends them in snake_case. The batch form
+  `userAgent`, `context`, `subsidy` (a `subsidy_granted` event's grant) and
+  `promo` (a `promo_credit_denied` event's refused credit); the SDK sends them in snake_case. The batch form
   takes up to 100 events and returns a result per event, in order. The card-number
-  guard runs on `context` and on every string, key and number of `data`: a
+  guard runs on `context` and on every string, key and number of `data`, `subsidy` and `promo`: a
   suspected field is dropped and reported in `warnings`, and the rest of the
   event is sent. `data` that is null or an array, and a batch element that is
   not an object, are refused before any request with a `TypeError`. New exports: `AccountEvent`, `AccountEventResponse`,
-  `AccountEventsResponse`, `AccountEventResult`, `AccountEventWarning`.
+  `AccountEventsResponse`, `AccountEventResult`, `AccountEventWarning`, `Subsidy`, `PromoCreditDenial`.
 
 ### Changed
 

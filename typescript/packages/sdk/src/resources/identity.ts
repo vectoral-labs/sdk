@@ -57,6 +57,32 @@ export interface IdentityEvent {
   context?: AccountContextBlock;
 }
 
+/** What a `subsidy_granted` event says was given away. */
+export interface Subsidy {
+  /** What was granted. A subsidy is compared with others of its kind. */
+  kind: "credit" | "free_tier" | "trial" | "referral" | "promo";
+  /** Your name for the offer, such as `welcome_v1`. At most 256 bytes. */
+  offer_id: string;
+  /** Your id for this grant, unique per customer; it is what dedupes a resend. At most 256 bytes. */
+  subsidy_id: string;
+  /** RFC 3339. Absent means receipt time. */
+  granted_at?: string;
+  /** RFC 3339. Not before `granted_at`, at most ten years ahead. */
+  expires_at?: string;
+  /** What it is worth, 0 to 99,999,999. Leave it out for an offer with no amount. */
+  value_usd?: number;
+  /** The account that referred this one. At most 256 bytes. */
+  referrer_account_id?: string;
+}
+
+/** The `promo` object of a `promo_credit_denied` event. Every field is optional. */
+export interface PromoCreditDenial {
+  /** The model the credit was refused for, as sent on `/v1/score` in `request.model_requested`. */
+  model?: string;
+  /** Your name for the promo offer. At most 256 bytes. */
+  offer_id?: string;
+}
+
 /**
  * One event on the account event stream. Write it in camelCase; the SDK sends
  * snake_case. A single call and each element of a batch take the same shape.
@@ -84,6 +110,17 @@ interface AccountEventFields {
   userAgent?: string;
   /** Account context, merged exactly like `identity.record()`'s `context`. */
   context?: AccountContextBlock;
+  /**
+   * What was given away, on a `subsidy_granted` event. The server requires it
+   * for that type (`missing_subsidy` otherwise) and ignores it, with a warning,
+   * on any other. Not `data`: a `subsidy_granted` event's `data` is dropped.
+   */
+  subsidy?: Subsidy;
+  /**
+   * What the refused promo credit was for, on a `promo_credit_denied` event
+   * (optional there). Ignored, with a warning, on any other type.
+   */
+  promo?: PromoCreditDenial;
 }
 
 /** An account event. Its typed payload, `data`, comes with a required `eventId`. */
@@ -147,6 +184,8 @@ interface WireAccountEvent {
   ip?: string | undefined;
   user_agent?: string | undefined;
   context?: AccountContextBlock | undefined;
+  subsidy?: Record<string, unknown> | undefined;
+  promo?: Record<string, unknown> | undefined;
 }
 
 interface PreparedAccountEvent {
@@ -160,8 +199,8 @@ const isRecord = (v: unknown): v is Record<string, unknown> =>
 /**
  * One event as it will be sent, scrubbed. Reads the caller's object the way
  * JSON.stringify will, so a `toJSON` cannot swap back a value the guard
- * dropped. The card-number guard runs on `context` and on `data` (strings,
- * keys and numbers); a suspected field is dropped, and the event is still sent.
+ * dropped. The card-number guard runs on `context` and on `data`, `subsidy` and
+ * `promo` (strings, keys and numbers); a suspected field is dropped, and the event is still sent.
  * Anything the server would refuse for its shape is refused here, before a
  * request, so nothing reaches the wire unguarded.
  */
@@ -175,6 +214,13 @@ function prepareAccountEvent(event: AccountEvent): PreparedAccountEvent {
   // than sending the event without its payload.
   if (e.data !== undefined && !isRecord(e.data)) {
     throw new TypeError("vectoral: data must be a JSON object, not null or an array");
+  }
+  // `subsidy` must be an object; `promo` may be null, which the server reads as absent.
+  if (e.subsidy !== undefined && !isRecord(e.subsidy)) {
+    throw new TypeError("vectoral: subsidy must be a JSON object");
+  }
+  if (e.promo !== undefined && e.promo !== null && !isRecord(e.promo)) {
+    throw new TypeError("vectoral: promo must be a JSON object");
   }
   const guarded = guardRequest("identity", {
     account_id: e.accountId,
@@ -191,6 +237,13 @@ function prepareAccountEvent(event: AccountEvent): PreparedAccountEvent {
     const d = guardEventData(e.data);
     body.data = d.data;
     warnings.push(...d.warnings);
+  }
+  for (const name of ["subsidy", "promo"] as const) {
+    const value = e[name];
+    if (value === undefined || value === null) continue;
+    const g = guardEventData(value as Record<string, unknown>, name);
+    body[name] = g.data;
+    warnings.push(...g.warnings);
   }
   return { body, guard: guarded.hintIndex ? { warnings, hintIndex: guarded.hintIndex } : { warnings } };
 }

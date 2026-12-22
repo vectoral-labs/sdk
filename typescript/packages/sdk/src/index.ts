@@ -86,6 +86,8 @@ export type {
   IdentityEvent,
   IdentityEventType,
   AccountEvent,
+  Subsidy,
+  PromoCreditDenial,
   AccountEventWarning,
   AccountEventResponse,
   AccountEventResult,

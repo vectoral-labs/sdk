@@ -131,6 +131,31 @@ describe("the card guard on every path, against the server's vectors", () => {
     }
   });
 
+  it("identity.sendAccountEvent() and sendAccountEvents() drop each one from subsidy and promo", async () => {
+    server.on("POST /v1/identity", (req) => {
+      const b = req.body as { events?: unknown[] };
+      return {
+        body: b.events
+          ? { ok: true, results: b.events.map((_, i) => ({ index: i, status: "accepted" })) }
+          : { ok: true },
+      };
+    });
+    for (const vec of flagged) {
+      const subsidy = { kind: "credit" as const, offer_id: vec.input, subsidy_id: "s1", [vec.input]: 1 };
+      const promo = { model: vec.input, offer_id: "p1" };
+      const one = await v.identity.sendAccountEvent({ accountId: "u1", eventType: "subsidy_granted", subsidy, promo });
+      expect(one.warnings?.every((w) => w.reason === "possible_card_number")).toBe(true);
+      expect(one.warnings?.length).toBeGreaterThan(0);
+      expectNotSent(vec.input, one);
+
+      const batch = await v.identity.sendAccountEvents([
+        { accountId: "u1", eventType: "subsidy_granted", subsidy },
+        { accountId: "u1", eventType: "promo_credit_denied", promo },
+      ]);
+      expectNotSent(vec.input, batch);
+    }
+  });
+
   it("identity.sendAccountEvent() drops a flagged number from data", async () => {
     server.on("POST /v1/identity", { body: { ok: true } });
     // A number past 2^53 does not keep its digits, so only the vectors a JSON number can hold exactly.
